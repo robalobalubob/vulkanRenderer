@@ -149,6 +149,10 @@ These are **educational**: learning projects that keep the user's skills sharp, 
 renderer needs. They are listed apart from the numbered roadmap and are not ranked against it.
 Since learning is the point, explain the approach and the reasoning as the work goes, not just the result.
 
+### Lessons learned (added 2026-11-16)
+
+The user builds a lecture series from this work in `lessons/` (gitignored, personal; `syllabus.md` lists the lectures). After meaningful work (a feature, a bug found, a testing insight), add or extend a topic file in `lessons/lessons_learned/` and its index in that folder's `README.md`. Follow the existing files' shape: concept, what happened, how it was found, takeaways, self-check questions, where to look, plus which syllabus lecture it feeds. Write them as you go, not only at the end of a session. Don't put lecture drafts there; lectures live in `lessons/` itself.
+
 - **Educational: progressive path tracer in Vulkan**, with a BVH acceleration structure and importance
   sampling.
 - **Educational: Gaussian splatting viewer in Vulkan**, rendered in real time. The splats are trained from
