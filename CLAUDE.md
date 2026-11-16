@@ -21,6 +21,10 @@ build\Debug\test_scene.exe
 - Only `assets/rd/` and `assets/cube.obj` are tracked. The other assets have unknown licensing and stay gitignored, so copy them by hand for a new checkout; `test_scene` wants `testPNG.png`.
 - New engine `.cpp` files must be registered in the `vulkan-engine` STATIC library list in `CMakeLists.txt`.
 
+## Git
+
+Claude commits locally on `master` at natural checkpoints (no feature branches; confirmed by the user 2026-11-16). Push to `origin` only when the user asks.
+
 ## Testing
 
 `ctest --test-dir build -C Debug --output-on-failure` (`ctest.exe` sits beside `cmake.exe`). Each test renders a scene through `rd_viewer` or `model_viewer`, compares it with `tests/golden/`, and fails on any validation message or error. Run it before and after rendering changes. Set `VKENG_UPDATE_GOLDENS=1` to replace the images after an intended visual change, and review them. Vulkan leaves the exact anisotropic filter to the driver, so the `texture_filtering` golden is tied to this GPU and driver: if that test alone fails after a driver update (or on the WSL fallback), look at the image, then regenerate it. The tests do not cover resizing or `test_scene` (its animation depends on frame timing), so after changing swapchain or lifecycle code, also resize, minimize and close each app and check its log for `Validation:`.
