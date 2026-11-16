@@ -117,8 +117,11 @@ namespace vkeng {
             // Orthogonalize: T' = normalize(T - N * dot(N, T))
             glm::vec3 tangent = glm::normalize(t - n * glm::dot(n, t));
 
-            // Handedness: sign of (cross(N, T) . B)
-            float w = (glm::dot(glm::cross(n, t), tan2[i]) < 0.0f) ? -1.0f : 1.0f;
+            // Handedness. tan2 points toward increasing v, which is *down* the image
+            // here (UV origin top-left, as in Vulkan and glTF). Normal maps store +Y as
+            // image-up, so the bitangent B = cross(N, T) * w must point toward
+            // decreasing v: choose w so that B and tan2 point opposite ways.
+            float w = (glm::dot(glm::cross(n, t), tan2[i]) < 0.0f) ? 1.0f : -1.0f;
 
             vertices[i].tangent = glm::vec4(tangent, w);
         }

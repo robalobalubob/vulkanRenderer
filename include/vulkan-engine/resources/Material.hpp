@@ -42,6 +42,10 @@ struct MaterialFactors {
     float alphaCutoff = 0.5f;
     float shininess = 32.0f;
     bool doubleSided = false;
+    /// For a double-sided material, light back faces with the normal reversed,
+    /// as glTF requires (a leaf seen from behind is lit as its back, not its
+    /// front). RD materials turn this off to keep their existing look.
+    bool flipBackFaceNormals = true;
     /// Skip lighting entirely; base color and emissive give the final color.
     /// Mirrors glTF's KHR_materials_unlit.
     bool unlit = false;
@@ -86,6 +90,7 @@ public:
     void setAlphaCutoff(float alphaCutoff) { m_factors.alphaCutoff = alphaCutoff; }
     void setShininess(float shininess) { m_factors.shininess = shininess; }
     void setDoubleSided(bool doubleSided) { m_factors.doubleSided = doubleSided; }
+    void setFlipBackFaceNormals(bool flip) { m_factors.flipBackFaceNormals = flip; }
     void setUnlit(bool unlit) { m_factors.unlit = unlit; }
     void setShadingModel(ShadingModel model) { m_factors.shadingModel = model; }
 

@@ -76,6 +76,8 @@ namespace vkeng {
         MaterialFlagUnlit     = 1u << 0,  ///< Skip lighting; emissive * vertex colour is the final colour
         MaterialFlagAlphaMask = 1u << 1,  ///< Discard fragments below alphaCutoff
         MaterialFlagCookTorrance = 1u << 2, ///< Cook-Torrance BRDF; otherwise Blinn-Phong
+        MaterialFlagFlipBackFaceNormals = 1u << 3, ///< Reverse the normal on back faces (double-sided only)
+        MaterialFlagNormalMap = 1u << 4,  ///< Has a normal texture; otherwise use the interpolated normal
     };
 
     /**

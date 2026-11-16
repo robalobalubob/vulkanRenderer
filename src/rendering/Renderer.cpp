@@ -470,6 +470,11 @@ uint32_t Renderer::internMaterial(const Material* material) {
         if (factors.unlit) flags |= MaterialFlagUnlit;
         if (material->getAlphaMode() == AlphaMode::Mask) flags |= MaterialFlagAlphaMask;
         if (factors.shadingModel == ShadingModel::CookTorrance) flags |= MaterialFlagCookTorrance;
+        if (factors.doubleSided && factors.flipBackFaceNormals) flags |= MaterialFlagFlipBackFaceNormals;
+        // Without a normal texture the shader skips normal mapping. Sampling the flat
+        // fallback instead is not exact: 8-bit 128 decodes to 0.0039, not 0, which
+        // tilted every unmapped surface by ~0.3 degrees along its tangent frame.
+        if (material->getTextures().normal) flags |= MaterialFlagNormalMap;
         gpu.flags.x = flags;
     }
     // A null material keeps GpuMaterial's defaults: white, opaque, lit.

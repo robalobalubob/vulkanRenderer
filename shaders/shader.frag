@@ -27,6 +27,8 @@ layout(set = 0, binding = 0) uniform GlobalUbo {
 const uint MATERIAL_FLAG_UNLIT      = 1u;
 const uint MATERIAL_FLAG_ALPHA_MASK = 2u;
 const uint MATERIAL_FLAG_COOK_TORRANCE = 4u;
+const uint MATERIAL_FLAG_FLIP_BACK_FACE_NORMALS = 8u;
+const uint MATERIAL_FLAG_NORMAL_MAP = 16u;
 
 const float PI = 3.14159265359;
 
@@ -195,7 +197,14 @@ void main() {
     vec3 emissive = material.emissiveAndCutoff.rgb * emissiveTexColor;
 
     // Get normal (with normal mapping)
-    vec3 normal = getNormal(material.pbrFactors.z);
+    vec3 normal = (material.flags.x & MATERIAL_FLAG_NORMAL_MAP) != 0u
+        ? getNormal(material.pbrFactors.z)
+        : normalize(fragWorldNormal);
+    // A double-sided surface seen from behind is lit as its back side (glTF rule).
+    // Reversing N after the TBN is the same as reversing T, B and N first.
+    if ((material.flags.x & MATERIAL_FLAG_FLIP_BACK_FACE_NORMALS) != 0u && !gl_FrontFacing) {
+        normal = -normal;
+    }
 
     // --- Debug views (bypass lighting) ---
     if (ubo.debugView.x > 1.5) {

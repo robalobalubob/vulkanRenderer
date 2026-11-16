@@ -1305,6 +1305,9 @@ void RdParser::flushFrame() {
             // and the Ka/Kd/Ks mapping above is written for it.
             factors.shadingModel = ShadingModel::BlinnPhong;
             factors.doubleSided = record.doubleSided;
+            // RD marks open surfaces double-sided so their insides are drawn; it has
+            // always lit those insides with the outward normal. Keep that look.
+            factors.flipBackFaceNormals = false;
             factors.unlit = record.unlit;
             const AlphaMode alphaMode = (s.opacity < 0.999f) ? AlphaMode::Blend : AlphaMode::Opaque;
             material = std::make_shared<Material>("rd_material_" + std::to_string(materialCount++),
