@@ -35,11 +35,14 @@ public:
      * @param depth Depth along the Z axis.
      * @param subdivisionsX Number of subdivisions along X.
      * @param subdivisionsZ Number of subdivisions along Z.
+     * @param uvRepeat How many times the texture repeats across the plane (UVs run 0..uvRepeat;
+     *        needs a REPEAT sampler, which Texture uses).
      * @return A shared pointer to the created plane mesh.
      */
     static std::shared_ptr<Mesh> createPlane(std::shared_ptr<MemoryManager> memoryManager,
                                               float width = 1.0f, float depth = 1.0f,
-                                              uint32_t subdivisionsX = 1, uint32_t subdivisionsZ = 1);
+                                              uint32_t subdivisionsX = 1, uint32_t subdivisionsZ = 1,
+                                              float uvRepeat = 1.0f);
 
     /**
      * @brief Creates a cylinder along the Y axis, centered at origin.

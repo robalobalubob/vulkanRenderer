@@ -8,7 +8,8 @@
 # environment before running ctest, then review the changed images.
 #
 # Required: VIEWER, COMPARE_PPM, SCENE, GOLDEN, OUTPUT
-# Optional: FRAME (animation frame to capture; rd_viewer only)
+# Optional: FRAME (animation frame to capture; rd_viewer only),
+#           EXTRA_ARGS (more viewer arguments, separated by "|")
 
 get_filename_component(output_dir "${OUTPUT}" DIRECTORY)
 file(MAKE_DIRECTORY "${output_dir}")
@@ -17,6 +18,10 @@ file(REMOVE "${OUTPUT}")
 set(viewer_args "${SCENE}" --capture "${OUTPUT}")
 if(NOT "${FRAME}" STREQUAL "")
     list(APPEND viewer_args --frame "${FRAME}")
+endif()
+if(NOT "${EXTRA_ARGS}" STREQUAL "")
+    string(REPLACE "|" ";" extra_list "${EXTRA_ARGS}")
+    list(APPEND viewer_args ${extra_list})
 endif()
 
 execute_process(

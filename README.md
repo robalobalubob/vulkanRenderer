@@ -17,6 +17,8 @@ This project is a renderer, and its work goes into image quality and the renderi
 - **Normal mapping**: TBN matrix computed per-vertex, tangent-space normals applied in the fragment shader
 - **Metallic-roughness modulation**: metallic shifts specular toward base color, roughness controls shininess
 - **Fallback textures**: 1x1 white (base color/occlusion/emissive), flat normal (128,128,255), default metallic-roughness
+- **Mipmaps**: every loaded texture gets a full mip chain, built on upload by linear-filtered blits (`MemoryManager::uploadToImage`); samplers are trilinear
+- **Anisotropic filtering**: at the device's maximum (16x on desktop GPUs), so textures seen at grazing angles stay sharp without shimmering. Before/after: `docs/screenshots/texture_filtering_states.png`
 - **Alpha modes**: Opaque, AlphaMask (shader discard below cutoff), AlphaBlend (depth write disabled, sorted back-to-front)
 
 ### **Multi-Pipeline Rendering**
@@ -159,6 +161,8 @@ cmake --build build
 
 The model viewer uses orbit controls by default. Pass an optional OBJ path as an argument, and
 `--capture <out.ppm>` to render a few warm-up frames, write a binary PPM, and exit.
+`--checker-floor` adds a large procedural checkerboard floor, the texture-filtering stress test
+(the `texture_filtering` render test uses it).
 
 | Key/Action | Behavior |
 |------------|----------|
@@ -382,7 +386,7 @@ visual change, set `VKENG_UPDATE_GOLDENS=1` while running `ctest` to replace the
 - **Lighting model**: Blinn-Phong adjusted by metallic and roughness, not a physically based BRDF.
 - **Model formats**: OBJ only; there is no glTF loader.
 - **Post-processing**: bloom and tone mapping only; no auto-exposure, and no screen-space effects (SSAO, SSR) yet. Bloom has no mask, so a light background glows over the edges of dark objects in front of it, and the debug views (normals, unlit) also pass through bloom and ACES.
-- **Texture filtering and antialiasing**: no mipmaps, anisotropic filtering or MSAA.
+- **Antialiasing**: no MSAA (geometry edges alias; textures are filtered).
 - **Shadow coverage**: the first directional light only, over a fixed 20-unit box around the world origin.
 - **Instanced rendering**: `CommandBuffer` accepts an instance count but always draws with 1.
 - **Hierarchical frustum culling**: culling is per-mesh only; subtrees are not rejected early.

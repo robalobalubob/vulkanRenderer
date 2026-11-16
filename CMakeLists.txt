@@ -208,13 +208,17 @@ enable_testing()
 
 add_executable(compare_ppm tests/compare_ppm.cpp)
 
+# Extra arguments after `frame` are passed to the viewer (e.g. --checker-floor).
+# They travel to the script joined with "|", since -D values cannot hold a list.
 function(vkeng_add_render_test test_name viewer scene_file frame)
+    string(REPLACE ";" "|" extra_args "${ARGN}")
     add_test(NAME render_${test_name}
         COMMAND "${CMAKE_COMMAND}"
             "-DVIEWER=$<TARGET_FILE:${viewer}>"
             "-DCOMPARE_PPM=$<TARGET_FILE:compare_ppm>"
             "-DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/assets/${scene_file}"
             "-DFRAME=${frame}"
+            "-DEXTRA_ARGS=${extra_args}"
             "-DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/${test_name}.ppm"
             "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/test_output/$<CONFIG>/${test_name}.ppm"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_test.cmake")
@@ -229,3 +233,5 @@ vkeng_add_render_test(neutron_static rd_viewer rd/neutron_static.rd 0)
 vkeng_add_render_test(neutron_dynamic rd_viewer rd/neutron_dynamic.rd 20)
 vkeng_add_render_test(transparency rd_viewer rd/transparency.rd 0)
 vkeng_add_render_test(model_viewer model_viewer cube.obj "")
+# Texture filtering: mipmaps and anisotropic filtering on a grazing checker floor
+vkeng_add_render_test(texture_filtering model_viewer cube.obj "" --checker-floor)

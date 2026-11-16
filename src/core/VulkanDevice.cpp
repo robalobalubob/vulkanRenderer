@@ -144,11 +144,17 @@ namespace vkeng {
         fillModeNonSolid_ = supported.fillModeNonSolid == VK_TRUE;
         wideLines_        = supported.wideLines == VK_TRUE;
         largePoints_      = supported.largePoints == VK_TRUE;
+        if (supported.samplerAnisotropy == VK_TRUE) {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(physicalDevice_, &properties);
+            maxSamplerAnisotropy_ = properties.limits.maxSamplerAnisotropy;
+        }
 
         VkPhysicalDeviceFeatures deviceFeatures{};
         deviceFeatures.fillModeNonSolid = fillModeNonSolid_ ? VK_TRUE : VK_FALSE;
         deviceFeatures.wideLines        = wideLines_ ? VK_TRUE : VK_FALSE;
         deviceFeatures.largePoints      = largePoints_ ? VK_TRUE : VK_FALSE;
+        deviceFeatures.samplerAnisotropy = maxSamplerAnisotropy_ > 1.0f ? VK_TRUE : VK_FALSE;
 
         VkDeviceCreateInfo createInfo{};
         createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

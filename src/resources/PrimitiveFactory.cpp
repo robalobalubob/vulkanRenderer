@@ -77,7 +77,8 @@ std::shared_ptr<Mesh> PrimitiveFactory::createCube(std::shared_ptr<MemoryManager
 
 std::shared_ptr<Mesh> PrimitiveFactory::createPlane(std::shared_ptr<MemoryManager> memoryManager,
                                                      float width, float depth,
-                                                     uint32_t subdivisionsX, uint32_t subdivisionsZ) {
+                                                     uint32_t subdivisionsX, uint32_t subdivisionsZ,
+                                                     float uvRepeat) {
     subdivisionsX = std::max(subdivisionsX, 1u);
     subdivisionsZ = std::max(subdivisionsZ, 1u);
 
@@ -100,7 +101,7 @@ std::shared_ptr<Mesh> PrimitiveFactory::createPlane(std::shared_ptr<MemoryManage
             Vertex vert{};
             vert.pos = {px, 0.0f, pz};
             vert.color = WHITE;
-            vert.texCoord = {u, v};
+            vert.texCoord = {u * uvRepeat, v * uvRepeat};
             vert.normal = {0.0f, 1.0f, 0.0f};
             vertices.push_back(vert);
         }

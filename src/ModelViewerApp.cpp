@@ -9,6 +9,8 @@
 #include "vulkan-engine/resources/Mesh.hpp"
 #include "vulkan-engine/resources/MeshLoader.hpp"
 #include "vulkan-engine/resources/PrimitiveFactory.hpp"
+#include "vulkan-engine/resources/Texture.hpp"
+#include "vulkan-engine/resources/TextureLoader.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -57,6 +59,7 @@ void ModelViewerApp::onInit() {
 void ModelViewerApp::onShutdown() {
     defaultMaterial_.reset();
     referenceMaterial_.reset();
+    floorMaterial_.reset();
 }
 
 std::filesystem::path ModelViewerApp::resolveModelPath() const {
@@ -109,6 +112,9 @@ void ModelViewerApp::initScene() {
     referenceNode_->addComponent<MeshRenderer>(referenceMesh_, referenceMaterial_);
     rootNode_->addChild(modelNode_);
     rootNode_->addChild(referenceNode_);
+    if (config_.viewer.checkerFloor) {
+        addCheckerFloor();
+    }
 
     // --- Lights ---
     // Directional sun (matches the old hardcoded values)
@@ -194,6 +200,11 @@ void ModelViewerApp::layoutComparisonScene() {
     referenceNode_->getTransform().setPosition(referenceCenter);
     referenceNode_->getTransform().setScale(referenceScale);
 
+    if (floorNode_) {
+        // Just below the lowest point of either object
+        floorNode_->getTransform().setPosition(glm::vec3(0.0f, -modelRadius - 0.01f, 0.0f));
+    }
+
     const glm::vec3 sceneCenter = (modelTargetCenter + referenceCenter) * 0.5f;
     const float sceneRadius = comparisonSpacing + modelRadius;
     configureCameraForScene(sceneCenter, sceneRadius);
@@ -273,6 +284,59 @@ void ModelViewerApp::onUpdate(float deltaTime) {
 void ModelViewerApp::onRender() {
     renderer_->drawFrame(*rootNode_, *camera_);
     frameCount_++;
+}
+
+// ============================================================================
+// Checker floor (texture filtering test)
+// ============================================================================
+
+void ModelViewerApp::addCheckerFloor() {
+    // A large floor seen at a grazing angle is the classic texture-filtering
+    // stress test: far away, many texels land in each pixel. Without mipmaps
+    // the sampler picks one of them per pixel and the checks break up into
+    // moire; with mipmaps but no anisotropic filtering they blur to grey too
+    // early, because each pixel's footprint is long and thin.
+    //
+    // A 1024x1024 texture with 2-texel squares, repeated 8 times across a
+    // 400-unit plane: each texel is about 0.05 units and each square 0.1.
+    // Texels that small need the smaller mip levels even with 16x anisotropic
+    // filtering, so the test image changes if either feature breaks.
+    constexpr uint32_t kSize = 1024;
+    constexpr uint32_t kSquare = 2;
+    constexpr float kRepeat = 8.0f;
+    std::vector<uint8_t> pixels(static_cast<size_t>(kSize) * kSize * 4);
+    for (uint32_t y = 0; y < kSize; ++y) {
+        for (uint32_t x = 0; x < kSize; ++x) {
+            const bool light = ((x / kSquare) + (y / kSquare)) % 2 == 0;
+            const uint8_t value = light ? 230 : 40;
+            uint8_t* texel = &pixels[(static_cast<size_t>(y) * kSize + x) * 4];
+            texel[0] = value;
+            texel[1] = value;
+            texel[2] = value;
+            texel[3] = 255;
+        }
+    }
+
+    TextureLoader textureLoader(memoryManager_, *device_);
+    auto textureResult = textureLoader.createFromPixels("checker_floor", pixels.data(), kSize, kSize);
+    if (!textureResult) {
+        throw std::runtime_error("Failed to create checker floor texture: " + textureResult.getError().message);
+    }
+
+    floorMaterial_ = std::make_shared<Material>("checker_floor_material");
+    floorMaterial_->setBaseColorFactor(glm::vec4(1.0f));
+    floorMaterial_->setBaseColorTexture(textureResult.getValue());
+    floorMaterial_->setSpecularColor(glm::vec3(0.05f));
+    floorMaterial_->setShininess(8.0f);
+    floorMaterial_->setMetallicFactor(0.0f);
+    floorMaterial_->setRoughnessFactor(1.0f);
+    renderer_->createMaterialDescriptors(*floorMaterial_);
+
+    auto floorMesh = PrimitiveFactory::createPlane(memoryManager_, 400.0f, 400.0f, 1, 1, kRepeat);
+    floorNode_ = std::make_shared<SceneNode>("CheckerFloor");
+    floorNode_->addComponent<MeshRenderer>(floorMesh, floorMaterial_);
+    rootNode_->addChild(floorNode_);
+    LOG_INFO(GENERAL, "Added checker floor ({}x{} texture, {}-texel squares)", kSize, kSize, kSquare);
 }
 
 } // namespace vkeng

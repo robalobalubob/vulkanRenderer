@@ -129,13 +129,16 @@ namespace vkeng {
          * @param format Pixel format (e.g., VK_FORMAT_R8G8B8A8_UNORM)
          * @param usage Usage flags (e.g., VK_IMAGE_USAGE_SAMPLED_BIT)
          * @param hostVisible If true, image is CPU-accessible (rare)
+         * @param mipLevels Mip level count (1 = no mipmaps). uploadToImage fills
+         *        levels 1+ by blitting, which needs TRANSFER_SRC in usage
          * @return Result containing the created image or error
          */
         Result<std::shared_ptr<Image>> createImage(
             uint32_t width, uint32_t height,
             VkFormat format,
             VkImageUsageFlags usage,
-            bool hostVisible = false);
+            bool hostVisible = false,
+            uint32_t mipLevels = 1);
         
         /**
          * Create a texture for sampling in shaders

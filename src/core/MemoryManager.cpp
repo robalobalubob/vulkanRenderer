@@ -2,6 +2,7 @@
 #include "vulkan-engine/core/Logger.hpp"
 #include "vulkan-engine/core/VulkanDevice.hpp"
 #include "vulkan-engine/rendering/CommandPool.hpp"
+#include <algorithm>
 #include <sstream>
 #include <iomanip>
 #include <functional>
@@ -188,9 +189,10 @@ namespace vkeng {
         uint32_t width, uint32_t height,
         VkFormat format,
         VkImageUsageFlags usage,
-        bool hostVisible) {
+        bool hostVisible,
+        uint32_t mipLevels) {
         
-        auto image = Image::create(m_device, m_allocator, width, height, format, usage, hostVisible);
+        auto image = Image::create(m_device, m_allocator, width, height, format, usage, hostVisible, mipLevels);
         
         if (image) {
             // A rough estimate for image size, as actual size depends on format and tiling.
@@ -360,53 +362,94 @@ namespace vkeng {
             return copyResult;
         }
 
-        // 2. Execute a command buffer to transfer data
+        // 2. Copy into level 0, then fill every smaller level by blitting from
+        //    the level above. Each level moves through the layouts it needs:
+        //      UNDEFINED -> TRANSFER_DST (written) -> TRANSFER_SRC (read by the
+        //      next blit) -> SHADER_READ_ONLY.
+        //    The last level is never a blit source, so it goes straight from
+        //    TRANSFER_DST to SHADER_READ_ONLY. With one level (the default) this
+        //    is just the plain copy plus one transition.
+        const uint32_t mipLevels = dstImage->getMipLevels();
         return executeTransfer([=](VkCommandBuffer cmd) {
-            // Transition layout to TRANSFER_DST_OPTIMAL
-            VkImageMemoryBarrier toTransferDst = {};
-            toTransferDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            toTransferDst.srcAccessMask = 0;
-            toTransferDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            toTransferDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-            toTransferDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            toTransferDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toTransferDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toTransferDst.image = dstImage->getHandle();
-            toTransferDst.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            toTransferDst.subresourceRange.baseMipLevel = 0;
-            toTransferDst.subresourceRange.levelCount = 1;
-            toTransferDst.subresourceRange.baseArrayLayer = 0;
-            toTransferDst.subresourceRange.layerCount = 1;
+            auto barrier = [&](uint32_t baseLevel, uint32_t levelCount,
+                               VkImageLayout oldLayout, VkImageLayout newLayout,
+                               VkAccessFlags srcAccess, VkAccessFlags dstAccess,
+                               VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage) {
+                VkImageMemoryBarrier b{};
+                b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                b.srcAccessMask = srcAccess;
+                b.dstAccessMask = dstAccess;
+                b.oldLayout = oldLayout;
+                b.newLayout = newLayout;
+                b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                b.image = dstImage->getHandle();
+                b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                b.subresourceRange.baseMipLevel = baseLevel;
+                b.subresourceRange.levelCount = levelCount;
+                b.subresourceRange.baseArrayLayer = 0;
+                b.subresourceRange.layerCount = 1;
+                vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+            };
 
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toTransferDst);
+            // Every level starts as a transfer destination
+            barrier(0, mipLevels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-            // Copy from buffer to image
+            // Level 0: the pixels themselves
             VkBufferImageCopy region{};
             region.bufferOffset = 0;
             region.bufferRowLength = 0;
             region.bufferImageHeight = 0;
             region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.mipLevel = 0;
             region.imageSubresource.layerCount = 1;
             region.imageOffset = {0, 0, 0};
             region.imageExtent = {width, height, 1};
+            vkCmdCopyBufferToImage(cmd, stagingBuffer->getHandle(), dstImage->getHandle(),
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-            vkCmdCopyBufferToImage(cmd, stagingBuffer->getHandle(), dstImage->getHandle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            // Levels 1..N-1: each is a half-size, linearly filtered copy of the one above
+            int32_t srcWidth = static_cast<int32_t>(width);
+            int32_t srcHeight = static_cast<int32_t>(height);
+            for (uint32_t level = 1; level < mipLevels; ++level) {
+                // The level just written becomes the blit source
+                barrier(level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-            // Transition layout to SHADER_READ_ONLY_OPTIMAL
-            VkImageMemoryBarrier toShaderRead = {};
-            toShaderRead.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            toShaderRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            toShaderRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-            toShaderRead.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            toShaderRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            toShaderRead.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toShaderRead.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toShaderRead.image = dstImage->getHandle();
-            toShaderRead.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            toShaderRead.subresourceRange.levelCount = 1;
-            toShaderRead.subresourceRange.layerCount = 1;
-            
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toShaderRead);
+                const int32_t dstWidth = std::max(srcWidth / 2, 1);
+                const int32_t dstHeight = std::max(srcHeight / 2, 1);
+
+                VkImageBlit blit{};
+                blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
+                blit.srcOffsets[0] = {0, 0, 0};
+                blit.srcOffsets[1] = {srcWidth, srcHeight, 1};
+                blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
+                blit.dstOffsets[0] = {0, 0, 0};
+                blit.dstOffsets[1] = {dstWidth, dstHeight, 1};
+                // LINEAR averages each 2x2 block. For an sRGB format the GPU
+                // decodes to linear, filters, and re-encodes, so the average
+                // is taken in linear light, as it should be.
+                vkCmdBlitImage(cmd,
+                               dstImage->getHandle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               dstImage->getHandle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               1, &blit, VK_FILTER_LINEAR);
+
+                // The source level is finished: hand it to the shaders
+                barrier(level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+                srcWidth = dstWidth;
+                srcHeight = dstHeight;
+            }
+
+            // The last level was only ever written
+            barrier(mipLevels - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         });
     }
 

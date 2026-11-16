@@ -1,6 +1,7 @@
 #include "vulkan-engine/core/Buffer.hpp"
 #include "vulkan-engine/core/Logger.hpp"
 #include <stdexcept>
+#include <algorithm>
 #include <cstring>  // For memcpy
 
 namespace vkeng {
@@ -298,7 +299,7 @@ namespace vkeng {
      */
     Image::Image(VkDevice device, VmaAllocator allocator, VkImage image, 
                 VmaAllocation allocation, VkImageView imageView,
-                uint32_t width, uint32_t height, VkFormat format)
+                uint32_t width, uint32_t height, VkFormat format, uint32_t mipLevels)
         : m_device(device)
         , m_allocator(allocator)
         , m_image(image)
@@ -306,7 +307,8 @@ namespace vkeng {
         , m_imageView(imageView)
         , m_width(width)
         , m_height(height)
-        , m_format(format) {
+        , m_format(format)
+        , m_mipLevels(mipLevels) {
     }
 
     /**
@@ -315,14 +317,15 @@ namespace vkeng {
     Result<std::shared_ptr<Image>> Image::create(VkDevice device, VmaAllocator allocator,
                                         uint32_t width, uint32_t height,
                                         VkFormat format, VkImageUsageFlags usage,
-                                        bool hostVisible) {
+                                        bool hostVisible, uint32_t mipLevels) {
+        mipLevels = std::max(mipLevels, 1u);
         
         VkImageCreateInfo imageInfo = {};
         imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         imageInfo.imageType = VK_IMAGE_TYPE_2D;
         imageInfo.format = format;
         imageInfo.extent = { width, height, 1 };
-        imageInfo.mipLevels = 1;
+        imageInfo.mipLevels = mipLevels;
         imageInfo.arrayLayers = 1;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.tiling = hostVisible ? VK_IMAGE_TILING_LINEAR : VK_IMAGE_TILING_OPTIMAL;
@@ -351,7 +354,7 @@ namespace vkeng {
         viewInfo.format = format;
         viewInfo.subresourceRange.aspectMask = getImageAspectMask(format);
         viewInfo.subresourceRange.baseMipLevel = 0;
-        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.levelCount = mipLevels; // the sampler chooses among all levels
         viewInfo.subresourceRange.baseArrayLayer = 0;
         viewInfo.subresourceRange.layerCount = 1;
         
@@ -364,7 +367,7 @@ namespace vkeng {
         }
         
         auto imageObj = std::shared_ptr<Image>(new Image(device, allocator, image, allocation,
-                                            imageView, width, height, format));
+                                            imageView, width, height, format, mipLevels));
         return Result<std::shared_ptr<Image>>(imageObj);
     }
 

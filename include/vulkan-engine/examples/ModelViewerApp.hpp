@@ -39,6 +39,7 @@ private:
     void setDebugShadingMode(DebugShadingMode mode);
     void toggleGeneratedNormalMode();
     void logViewerControls() const;
+    void addCheckerFloor();
 
     std::shared_ptr<Mesh> loadedMesh_{};
     std::shared_ptr<Mesh> referenceMesh_{};
@@ -48,6 +49,8 @@ private:
     std::shared_ptr<SceneNode> rootNode_{};
     std::shared_ptr<SceneNode> modelNode_{};
     std::shared_ptr<SceneNode> referenceNode_{};
+    std::shared_ptr<SceneNode> floorNode_{};          ///< Only with --checker-floor
+    std::shared_ptr<Material> floorMaterial_{};
 
     std::unique_ptr<MeshLoader> meshLoader_{};
     std::shared_ptr<OrbitCameraController> orbitController_{};

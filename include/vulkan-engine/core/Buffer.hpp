@@ -234,6 +234,8 @@ namespace vkeng {
          * @param format Pixel format (e.g., VK_FORMAT_R8G8B8A8_UNORM)
          * @param usage Image usage flags (sampling, color attachment, etc.)
          * @param hostVisible Whether image should be CPU accessible (rare)
+         * @param mipLevels Number of mip levels; the view spans all of them. Keep 1
+         *        for render targets: a framebuffer attachment view may cover only one level
          * @return Result containing the created image or error
          * 
          * @note Automatically creates color aspect image view for shader access
@@ -245,7 +247,8 @@ namespace vkeng {
             uint32_t width, uint32_t height,
             VkFormat format,
             VkImageUsageFlags usage,
-            bool hostVisible = false);
+            bool hostVisible = false,
+            uint32_t mipLevels = 1);
         
         /**
          * @brief Destroys image, image view, and frees VMA memory allocation
@@ -291,12 +294,18 @@ namespace vkeng {
          * @return Image height in pixels
          */
         uint32_t getHeight() const { return m_height; }
+
+        /**
+         * @brief Get the number of mip levels (1 unless created with more)
+         * @return Mip level count, level 0 being full resolution
+         */
+        uint32_t getMipLevels() const { return m_mipLevels; }
         
     private:
         Image(VkDevice device, VmaAllocator allocator, 
             VkImage image, VmaAllocation allocation,
             VkImageView imageView,
-            uint32_t width, uint32_t height, VkFormat format);
+            uint32_t width, uint32_t height, VkFormat format, uint32_t mipLevels);
         
         VkDevice m_device = VK_NULL_HANDLE;
         VmaAllocator m_allocator = VK_NULL_HANDLE;
@@ -305,6 +314,7 @@ namespace vkeng {
         VkImageView m_imageView = VK_NULL_HANDLE;
         uint32_t m_width, m_height;
         VkFormat m_format;
+        uint32_t m_mipLevels = 1;
     };
 
 } // namespace vkeng
