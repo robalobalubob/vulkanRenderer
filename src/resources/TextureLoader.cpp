@@ -86,7 +86,8 @@ Result<std::shared_ptr<Texture>> TextureLoader::createFromPixels(const std::stri
         return Result<std::shared_ptr<Texture>>(uploadResult.getError());
     }
 
-    LOG_DEBUG(RENDERING, "Texture {}: {}x{}, {} mip levels", name, width, height, mipLevels);
+    LOG_DEBUG(RENDERING, "Texture {}: {}x{}, {} mip levels, {}x anisotropy",
+              name, width, height, mipLevels, m_device.maxSamplerAnisotropy());
 
     // The Texture resource holds the image and a sampler
     // Use the device's full anisotropy (16x on desktop GPUs); 1.0 if unsupported
