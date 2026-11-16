@@ -12,8 +12,8 @@ Everything here is generated, so the asset is ours to commit.
 
 What the scene exercises (each item is something a loader can get wrong):
   - node hierarchy: a matrix node, TRS nodes, non-uniform scale on a parent
-    whose child compensates for it, a mirrored node (negative scale flips the
-    triangle winding)
+    whose child compensates for it, a rotated child of that parent (shear), a
+    mirrored node (negative scale flips the triangle winding)
   - interleaved vertex data (byteStride), several accessors in one bufferView
     (accessor byteOffset), accessors shared between two meshes
   - unsigned byte, short and int indices; normalized unsigned byte colours and
@@ -22,7 +22,7 @@ What the scene exercises (each item is something a loader can get wrong):
   - textures: sRGB base colour, linear normal map, one linear ORM image used as
     both occlusion (R) and metallic-roughness (G, B)
   - tangents supplied in the file (slab) and tangents the loader must compute
-    (cutout quad), both bump-mapped with the same normal map
+    (cutout quad and the double-sided quad), all bump-mapped with one normal map
   - alpha mask, and a double-sided quad whose front faces away from the camera
 """
 
@@ -58,6 +58,12 @@ def quat_y(degrees):
     """Rotation about +Y as a glTF quaternion [x, y, z, w]."""
     h = math.radians(degrees) / 2
     return [0.0, math.sin(h), 0.0, math.cos(h)]
+
+
+def quat_z(degrees):
+    """Rotation about +Z as a glTF quaternion [x, y, z, w]."""
+    h = math.radians(degrees) / 2
+    return [0.0, 0.0, math.sin(h), math.cos(h)]
 
 
 # ---------------------------------------------------------------------------
@@ -225,8 +231,14 @@ class Builder:
         return len(self.accessors) - 1
 
 
+def f32(x):
+    """Rounds a Python double to the float32 the buffer actually stores."""
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
 def bounds(points):
-    return ([min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)])
+    # min/max must equal the stored float32 values exactly, so round first
+    return ([f32(min(p[i] for p in points)) for i in range(3)], [f32(max(p[i] for p in points)) for i in range(3)])
 
 
 def build():
@@ -273,9 +285,11 @@ def build():
     qb_p, qb_uv, _ = face_quad([0.55, 0.0, 0.0], [0, 0, -1], [-1, 0, 0], [0, -1, 0], 1.0, 1.0)
     qa_i = fix_winding(qa_p, [0, 1, 2, 0, 2, 3], lambda c: [0, 0, 1])
     qb_i = fix_winding(qb_p, [0, 1, 2, 0, 2, 3], lambda c: [0, 0, -1])
-    v_qpos = b.view(b"".join(struct.pack("<3f", *p) for p in qa_p + qb_p), ARRAY_BUFFER)
-    v_qnrm = b.view(b"".join(struct.pack("<3f", *n) for n in [[0, 0, 1]] * 4 + [[0, 0, -1]] * 4), ARRAY_BUFFER)
-    v_quv = b.view(b"".join(struct.pack("<2f", *t) for t in qa_uv + qb_uv), ARRAY_BUFFER)
+    # A vertex bufferView shared by several accessors must state its byteStride.
+    v_qpos = b.view(b"".join(struct.pack("<3f", *p) for p in qa_p + qb_p), ARRAY_BUFFER, stride=12)
+    v_qnrm = b.view(b"".join(struct.pack("<3f", *n) for n in [[0, 0, 1]] * 4 + [[0, 0, -1]] * 4), ARRAY_BUFFER,
+                    stride=12)
+    v_quv = b.view(b"".join(struct.pack("<2f", *t) for t in qa_uv + qb_uv), ARRAY_BUFFER, stride=8)
     v_qidx = b.view(struct.pack("<12H", *(qa_i + qb_i)), ELEMENT_ARRAY_BUFFER)
     a_qa_pos = b.accessor(v_qpos, FLOAT, 4, "VEC3", 0, minmax=bounds(qa_p))
     a_qb_pos = b.accessor(v_qpos, FLOAT, 4, "VEC3", 48, minmax=bounds(qb_p))
@@ -324,6 +338,9 @@ def build():
         {"name": "two_sided",
          "pbrMetallicRoughness": {"baseColorFactor": [0.85, 0.2, 0.15, 1.0], "metallicFactor": 0.0,
                                   "roughnessFactor": 0.5},
+         # Bumps with computed tangents on a large, well-lit surface (the cutout is
+         # too small and dim for a wrong tangent sign to show), seen from its back face
+         "normalTexture": {"index": 1},
          "emissiveFactor": [0.05, 0.01, 0.0], "doubleSided": True},
     ]
 
@@ -334,13 +351,19 @@ def build():
         {"name": "root", "matrix": root_matrix, "children": [1, 2, 4, 5]},
         {"name": "slab", "mesh": 0, "translation": [0, -0.1, 0], "scale": [3.0, 0.2, 2.0]},
         {"name": "pillar", "mesh": 1, "translation": [-0.9, 0.5, -0.2], "rotation": quat_y(45),
-         "scale": [0.5, 1.0, 0.5], "children": [3]},
+         "scale": [0.5, 1.0, 0.5], "children": [3, 6]},
         # Undo the parent's non-uniform scale so the ball stays round: 0.6 / (0.5, 1, 0.5)
         {"name": "ball", "mesh": 2, "translation": [0, 1.05, 0], "scale": [1.2, 0.6, 1.2]},
         # Negative x scale mirrors the cube and reverses its triangle winding
         {"name": "mirrored_cube", "mesh": 3, "translation": [0.9, 0.3, 0.45], "rotation": quat_y(20),
          "scale": [-0.6, 0.6, 0.6]},
         {"name": "sign", "mesh": 4, "translation": [0.35, 0.55, -0.6], "rotation": quat_y(-15)},
+        # Shear: a rotated child of a non-uniformly scaled parent. Its world matrix
+        # is not translation-rotation-scale, so the block comes out as a slanted
+        # parallelogram. A loader that composes TRS components instead of
+        # multiplying matrices draws it as a plain rotated box.
+        {"name": "sheared_block", "mesh": 1, "translation": [1.0, -0.1, 0.0], "rotation": quat_z(35),
+         "scale": [0.8, 0.25, 0.5]},
     ]
 
     return b, meshes, materials, nodes

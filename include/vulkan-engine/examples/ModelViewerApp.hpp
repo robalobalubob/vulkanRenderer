@@ -34,6 +34,7 @@ private:
     void initScene();
     std::filesystem::path resolveModelPath() const;
     void loadModelMesh();
+    void loadGltfScene();
     void layoutComparisonScene();
     void configureCameraForScene(const glm::vec3& sceneCenter, float sceneRadius,
                                  float yawDegrees = 45.0f, float pitchDegrees = 20.0f);
@@ -55,6 +56,10 @@ private:
     std::shared_ptr<Material> floorMaterial_{};
     std::shared_ptr<SceneNode> materialGridNode_{};   ///< Only with --material-grid
     std::vector<std::shared_ptr<Material>> materialGridMaterials_{};
+    bool gltfMode_ = false;                           ///< The model is a .gltf/.glb scene
+    std::vector<std::shared_ptr<Material>> gltfMaterials_{};
+    glm::vec3 gltfBoundsCenter_{0.0f};
+    float gltfBoundsRadius_ = 1.0f;
 
     std::unique_ptr<MeshLoader> meshLoader_{};
     std::shared_ptr<OrbitCameraController> orbitController_{};

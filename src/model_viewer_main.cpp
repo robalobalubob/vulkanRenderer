@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--material-grid") {
             config.viewer.materialGrid = true;
         } else if (arg.rfind("--", 0) == 0) {
-            std::fprintf(stderr, "Usage: model_viewer [model.obj] [--checker-floor] [--material-grid] [--capture <out.ppm>]\n");
+            std::fprintf(stderr, "Usage: model_viewer [model.obj|scene.gltf|scene.glb] [--checker-floor] [--material-grid] [--capture <out.ppm>]\n");
             return EXIT_FAILURE;
         } else {
             config.viewer.modelPath = arg;

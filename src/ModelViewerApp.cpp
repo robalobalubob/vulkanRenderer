@@ -11,6 +11,7 @@
 #include "vulkan-engine/resources/PrimitiveFactory.hpp"
 #include "vulkan-engine/resources/Texture.hpp"
 #include "vulkan-engine/resources/TextureLoader.hpp"
+#include "vulkan-engine/scene/GltfSceneLoader.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +62,7 @@ void ModelViewerApp::onShutdown() {
     referenceMaterial_.reset();
     floorMaterial_.reset();
     materialGridMaterials_.clear();
+    gltfMaterials_.clear();
 }
 
 std::filesystem::path ModelViewerApp::resolveModelPath() const {
@@ -103,16 +105,26 @@ void ModelViewerApp::initScene() {
     renderer_->createMaterialDescriptors(*defaultMaterial_);
     renderer_->createMaterialDescriptors(*referenceMaterial_);
 
-    loadModelMesh();
-    referenceMesh_ = PrimitiveFactory::createUvSphere(memoryManager_, 1.0f, 24, 48);
+    std::string extension = loadedModelPath_.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
+    gltfMode_ = extension == ".gltf" || extension == ".glb";
 
     rootNode_ = std::make_shared<SceneNode>("ModelViewerRoot");
-    modelNode_ = std::make_shared<SceneNode>(loadedModelPath_.stem().string());
-    referenceNode_ = std::make_shared<SceneNode>("SmoothReferenceSphere");
-    modelNode_->addComponent<MeshRenderer>(loadedMesh_, defaultMaterial_);
-    referenceNode_->addComponent<MeshRenderer>(referenceMesh_, referenceMaterial_);
-    rootNode_->addChild(modelNode_);
-    rootNode_->addChild(referenceNode_);
+    if (gltfMode_) {
+        // A glTF file is a whole scene with its own materials: show it on its
+        // own, without the OBJ comparison sphere.
+        loadGltfScene();
+        rootNode_->addChild(modelNode_);
+    } else {
+        loadModelMesh();
+        referenceMesh_ = PrimitiveFactory::createUvSphere(memoryManager_, 1.0f, 24, 48);
+        modelNode_ = std::make_shared<SceneNode>(loadedModelPath_.stem().string());
+        referenceNode_ = std::make_shared<SceneNode>("SmoothReferenceSphere");
+        modelNode_->addComponent<MeshRenderer>(loadedMesh_, defaultMaterial_);
+        referenceNode_->addComponent<MeshRenderer>(referenceMesh_, referenceMaterial_);
+        rootNode_->addChild(modelNode_);
+        rootNode_->addChild(referenceNode_);
+    }
     if (config_.viewer.checkerFloor) {
         addCheckerFloor();
     }
@@ -169,6 +181,22 @@ void ModelViewerApp::loadModelMesh() {
     LOG_INFO(GENERAL, "Viewer mesh loaded with {}", toString(loadedMesh_->getNormalSource()));
 }
 
+void ModelViewerApp::loadGltfScene() {
+    GltfSceneLoader loader(memoryManager_, *device_);
+    auto result = loader.load(loadedModelPath_.string());
+    if (!result) {
+        throw std::runtime_error("Failed to load glTF scene: " + result.getError().message);
+    }
+    GltfScene& scene = result.getValue();
+    for (const auto& material : scene.materials) {
+        renderer_->createMaterialDescriptors(*material);
+    }
+    gltfMaterials_ = scene.materials;
+    gltfBoundsCenter_ = scene.boundsCenter;
+    gltfBoundsRadius_ = scene.boundsRadius;
+    modelNode_ = scene.root;
+}
+
 void ModelViewerApp::configureCameraForScene(const glm::vec3& sceneCenter, float sceneRadius,
                                              float yawDegrees, float pitchDegrees) {
     const float aspectRatio = static_cast<float>(swapChain_->extent().width) / static_cast<float>(swapChain_->extent().height);
@@ -206,6 +234,17 @@ void ModelViewerApp::layoutComparisonScene() {
         // configureCameraForScene leaves a 1.5x margin around the radius it's given;
         // the grid needs less, so it passes a smaller radius.
         configureCameraForScene(glm::vec3(0.0f), kMaterialGridHalfWidth * 0.75f, 90.0f, 0.0f);
+        return;
+    }
+    if (gltfMode_) {
+        // Frame the file's own bounds. The radius is half the bounding box diagonal,
+        // which overestimates most scenes, and configureCameraForScene adds a 1.5x margin,
+        // which a single scene doesn't need, so pass a slightly smaller radius.
+        if (floorNode_) {
+            floorNode_->getTransform().setPosition(
+                glm::vec3(0.0f, gltfBoundsCenter_.y - gltfBoundsRadius_ - 0.01f, 0.0f));
+        }
+        configureCameraForScene(gltfBoundsCenter_, gltfBoundsRadius_ * 0.55f);
         return;
     }
     if (!loadedMesh_ || !referenceMesh_ || !modelNode_ || !referenceNode_) {

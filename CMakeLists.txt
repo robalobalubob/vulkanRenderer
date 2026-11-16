@@ -145,6 +145,7 @@ add_library(vulkan-engine STATIC
     src/resources/Texture.cpp
     src/resources/TextureLoader.cpp
     # Scene
+    src/scene/GltfSceneLoader.cpp
     src/scene/RdSceneLoader.cpp
     src/scene/SceneNode.cpp
 )
@@ -256,3 +257,5 @@ vkeng_add_render_test(model_viewer model_viewer cube.obj "")
 vkeng_add_render_test(texture_filtering model_viewer cube.obj "" --checker-floor)
 # Cook-Torrance PBR: gold spheres, roughness 0.1-1.0 across, metallic 1 (top) and 0 (bottom)
 vkeng_add_render_test(material_grid model_viewer cube.obj "" --material-grid)
+# glTF: the generated test scene (tools/make_gltf_test_asset.py), loaded from the .glb
+vkeng_add_render_test(gltf_scene model_viewer gltf/test_scene.glb "")

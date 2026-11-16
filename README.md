@@ -12,9 +12,17 @@ This project is a renderer, and its work goes into image quality and the renderi
 
 ## Features
 
+### **glTF 2.0 Loading**
+- **Own parser**: a strict JSON parser (`Json.cpp`) and a glTF document layer (`GltfDocument.cpp`) for `.gltf` and `.glb` files, with external files or base64 data URIs. Every index and byte range is validated, and errors name the element, e.g. `accessors[3]: elements run past the end of bufferView 1`
+- **Checked against cgltf**: `gltf_oracle_test` loads each file with our parser and with cgltf (used only in that test) and compares every accessor value, node matrix, material and image. It matches on the generated test asset and on the Khronos samples NormalTangentMirrorTest and DamagedHelmet
+- **Scene building** (`GltfSceneLoader`): nodes with their transforms (including shear from rotated children of non-uniformly scaled parents), one child node per extra primitive, sRGB base colour and emissive textures, linear normal / metallic-roughness / occlusion textures, alpha modes, double-sided materials, flat normals when a file has none, computed tangents when it has none, reversed winding for mirrored nodes, glTF's default material
+- **Not supported yet**: animation, skins, morph targets, cameras, lights (`KHR_lights_punctual`), sparse accessors, a second UV set, sampler wrap/filter settings (always repeat + trilinear, glTF's defaults), draw modes other than triangles (skipped with a warning). Files that list anything in `extensionsRequired` are rejected with a clear message
+- **Test asset**: `tools/make_gltf_test_asset.py` generates `assets/gltf/test_scene` in all three containers; the Khronos glTF Validator reports no errors on them
+
 ### **Material System**
 - **5 texture slots following glTF conventions**: base color, normal, metallic-roughness, occlusion, emissive
-- **Normal mapping**: TBN matrix computed per-vertex, tangent-space normals applied in the fragment shader
+- **Normal mapping**: TBN matrix computed per-vertex, tangent-space normals applied in the fragment shader. The bitangent is `cross(N, T) * w` and points image-up (toward decreasing v), as in glTF; checked against Khronos's NormalTangentMirrorTest. Materials without a normal texture skip normal mapping (the flat fallback texel decodes to 0.0039, not 0)
+- **Double-sided materials** draw back faces and, as glTF requires, light them with the normal reversed (`MaterialFactors::flipBackFaceNormals`; RD materials turn it off)
 - **Metallic-roughness PBR** (glTF's model): `metallicFactor` and `roughnessFactor`, multiplied by the metallic-roughness texture (G = roughness, B = metallic). `MaterialFactors::shadingModel` picks Cook-Torrance (default) or Blinn-Phong, which uses `specularColor` and `shininess`
 - **Fallback textures**: 1x1 white (base color/occlusion/emissive), flat normal (128,128,255), and a white metallic-roughness texture (so an untextured material uses its factors unchanged)
 - **Mipmaps**: every loaded texture gets a full mip chain, built on upload by linear-filtered blits (`MemoryManager::uploadToImage`); samplers are trilinear
@@ -163,7 +171,9 @@ cmake --build build
 
 ### model_viewer (ModelViewerApp)
 
-The model viewer uses orbit controls by default. Pass an optional OBJ path as an argument, and
+The model viewer uses orbit controls by default. Pass an optional OBJ, `.gltf` or `.glb` path as an argument
+(a glTF file is shown on its own, framed on its bounds, without the OBJ comparison sphere; the `gltf_scene`
+render test uses `assets/gltf/test_scene.glb`), and
 `--capture <out.ppm>` to render a few warm-up frames, write a binary PPM, and exit.
 `--checker-floor` adds a large procedural checkerboard floor, the texture-filtering stress test
 (the `texture_filtering` render test uses it). `--material-grid` replaces the model with a grid of
@@ -239,16 +249,18 @@ vulkanRenderer/
 |   +-- rendering/     Renderer, Pipeline, PipelineManager, RenderPass, ShadowPass,
 |   |                  Camera, CameraController, CommandPool, DescriptorSet, Vertex, Uniforms
 |   +-- resources/     Mesh, MeshLoader, Texture, TextureLoader, Material,
-|   |                  PrimitiveFactory, ResourceManager
+|   |                  PrimitiveFactory, ResourceManager, Json, GltfDocument
 |   +-- components/    Component (base), MeshRenderer, Light
-|   +-- scene/         SceneNode, RdSceneLoader
+|   +-- scene/         SceneNode, RdSceneLoader, GltfSceneLoader
 |   +-- math/          Transform
 |   +-- examples/      TestSceneApp, ModelViewerApp, RdViewerApp
 +-- src/               Implementations mirroring the include structure
 +-- shaders/           GLSL shader sources (compiled to SPIR-V by CMake)
 +-- assets/            Models and RD scenes staged into the build directory at build time
-+-- tests/             Render regression tests and their saved images (tests/golden/)
++-- tests/             Render regression tests, their saved images (tests/golden/), and unit tests
++-- tools/             make_gltf_test_asset.py (generates assets/gltf/)
 +-- third_party/vma/   Vulkan Memory Allocator (git submodule)
++-- third_party/include/  stb_image, tiny_obj_loader, cgltf (cgltf: test oracle only)
 +-- build/             CMake output -- staged shaders (build/shaders/) and assets (build/assets/)
 ```
 
@@ -385,13 +397,16 @@ Each test renders a scene with `rd_viewer --capture` or `model_viewer --capture`
 image in `tests/golden/`, allowing small per-channel differences. A test also fails if the run logs a validation message or an error;
 validation layers only run in Debug builds, so use Debug for the full check. Each test opens a window briefly.
 
+Three unit tests run without a window: `unit_json` (the JSON parser), `unit_gltf` (files the glTF parser
+must reject, base64, the `.glb` container) and `unit_gltf_oracle` (our glTF parser against cgltf).
+
 The saved images came from one machine, so a different GPU or driver may need its own. After an intended
 visual change, set `VKENG_UPDATE_GOLDENS=1` while running `ctest` to replace them, then review the new images.
 
 ## Known Gaps
 
-- **Lighting model**: Blinn-Phong adjusted by metallic and roughness, not a physically based BRDF.
-- **Model formats**: OBJ only; there is no glTF loader.
+- **No image-based lighting**: ambient is a flat term, so metals are dark away from their highlights.
+- **glTF**: see "Not supported yet" under glTF 2.0 Loading. Mirroring is handled when a file is loaded, by reversing triangles; the renderer itself always treats counter-clockwise as front, so a node scaled negatively at runtime draws inside-out.
 - **Post-processing**: bloom and tone mapping only; no auto-exposure, and no screen-space effects (SSAO, SSR) yet. Bloom has no mask, so a light background glows over the edges of dark objects in front of it, and the debug views (normals, unlit) also pass through bloom and ACES.
 - **Antialiasing**: no MSAA (geometry edges alias; textures are filtered).
 - **Shadow coverage**: the first directional light only, over a fixed 20-unit box around the world origin.
