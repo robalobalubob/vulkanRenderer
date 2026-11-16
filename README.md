@@ -15,8 +15,8 @@ This project is a renderer, and its work goes into image quality and the renderi
 ### **Material System**
 - **5 texture slots following glTF conventions**: base color, normal, metallic-roughness, occlusion, emissive
 - **Normal mapping**: TBN matrix computed per-vertex, tangent-space normals applied in the fragment shader
-- **Metallic-roughness modulation**: metallic shifts specular toward base color, roughness controls shininess
-- **Fallback textures**: 1x1 white (base color/occlusion/emissive), flat normal (128,128,255), default metallic-roughness
+- **Metallic-roughness PBR** (glTF's model): `metallicFactor` and `roughnessFactor`, multiplied by the metallic-roughness texture (G = roughness, B = metallic). `MaterialFactors::shadingModel` picks Cook-Torrance (default) or Blinn-Phong, which uses `specularColor` and `shininess`
+- **Fallback textures**: 1x1 white (base color/occlusion/emissive), flat normal (128,128,255), and a white metallic-roughness texture (so an untextured material uses its factors unchanged)
 - **Mipmaps**: every loaded texture gets a full mip chain, built on upload by linear-filtered blits (`MemoryManager::uploadToImage`); samplers are trilinear
 - **Anisotropic filtering**: at the device's maximum (16x on desktop GPUs), so textures seen at grazing angles stay sharp without shimmering. Before/after: `docs/screenshots/texture_filtering_states.png`
 - **Alpha modes**: Opaque, AlphaMask (shader discard below cutoff), AlphaBlend (depth write disabled, sorted back-to-front)
@@ -32,7 +32,9 @@ This project is a renderer, and its work goes into image quality and the renderi
 - **ACES tone mapping and exposure** in a fullscreen composite pass (`Renderer::setExposure`); gamma handled by the sRGB swapchain. The clear colour is inverse-tone-mapped, so backgrounds appear exactly as authored
 
 ### **Lighting**
-- **Blinn-Phong lighting** via a `Light` component attached to scene nodes
+- **Cook-Torrance PBR** by default: GGX distribution, Smith geometry term (Schlick-GGX, k = (r+1)^2/8), Schlick Fresnel, with F0 = 4% for dielectrics and the base colour for metals. Light intensity means what a white matte surface facing the light reflects, so pi is folded into the light rather than the BRDF. Metallic x roughness check: `model_viewer --material-grid`, `docs/screenshots/pbr_material_grid.png`
+- **Blinn-Phong** for RD scenes, whose format specifies Phong-style shaders (matte, plastic, metal)
+- Lights are `Light` components attached to scene nodes
 - **Directional, point, and spot lights** -- up to 8 per frame
 - **Inverse-square attenuation** with a smooth range window for point/spot lights (no pop at the range cutoff)
 - Ambient, diffuse, specular, and emissive contributions; scene-settable global ambient and background color
@@ -146,6 +148,8 @@ cmake --build build
 
 ### test_scene (TestSceneApp)
 
+`--capture <out.ppm>` renders a few frames, writes a binary PPM, and exits (no golden test: the scene animates).
+
 | Key/Action | Behavior |
 |------------|----------|
 | **ESC** | Quit |
@@ -162,7 +166,9 @@ cmake --build build
 The model viewer uses orbit controls by default. Pass an optional OBJ path as an argument, and
 `--capture <out.ppm>` to render a few warm-up frames, write a binary PPM, and exit.
 `--checker-floor` adds a large procedural checkerboard floor, the texture-filtering stress test
-(the `texture_filtering` render test uses it).
+(the `texture_filtering` render test uses it). `--material-grid` replaces the model with a grid of
+gold spheres, roughness 0.1 to 1.0 left to right, metallic on the top row and dielectric below
+(the `material_grid` render test uses it).
 
 | Key/Action | Behavior |
 |------------|----------|
@@ -328,11 +334,12 @@ auto* comp = node->getComponent<MyComponent>();
 
 ### Creating Primitives
 ```cpp
-auto mesh = vkeng::PrimitiveFactory::createSphere(1.0f, 32, 32);
-auto material = std::make_shared<vkeng::Material>();
-material->baseColorFactor = glm::vec4(1.0f, 0.5f, 0.2f, 1.0f);
-material->metallic = 0.0f;
-material->roughness = 0.5f;
+auto mesh = vkeng::PrimitiveFactory::createUvSphere(memoryManager, 1.0f, 24, 48);
+auto material = std::make_shared<vkeng::Material>("orange_plastic");
+material->setBaseColorFactor(glm::vec4(1.0f, 0.5f, 0.2f, 1.0f));
+material->setMetallicFactor(0.0f);
+material->setRoughnessFactor(0.5f);
+renderer->createMaterialDescriptors(*material);
 
 auto node = std::make_shared<vkeng::SceneNode>("sphere");
 node->addComponent<vkeng::MeshRenderer>(mesh, material);

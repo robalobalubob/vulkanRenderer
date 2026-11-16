@@ -29,6 +29,8 @@ build\Debug\test_scene.exe
 
 Build passing with no warnings on Windows (MSVC Debug and Release, default warning level); all three apps run with zero validation messages, including through resize, minimize and close.
 
+Added 2026-11-16: **Cook-Torrance PBR (roadmap item 1, stage 1: shading only, no glTF yet).** `shader.frag` has a Cook-Torrance branch (GGX D, Smith/Schlick-GGX G with k = (r+1)^2/8, Schlick F, F0 = mix(0.04, base, metallic), roughness clamped to >= 0.045, alpha = roughness^2) chosen per material by `MaterialFlagCookTorrance`, set from `MaterialFactors::shadingModel` (default CookTorrance). `RdSceneLoader` sets BlinnPhong: the RD format specifies Phong-style shaders and its Ka/Kd/Ks mapping is written for them, so the six RD goldens did not change. **Light units:** intensity means what a white Lambertian surface facing the light reflects (the old convention), so pi is folded into the light: diffuse is `kD * albedo` (no 1/pi) and specular is `pi * DGF / (4 NdotL NdotV)`; existing intensities keep their meaning. **Fixed on the way:** the fallback metallic-roughness texture had B = 0, which forced metallic to 0 on every untextured material whatever its factor (glTF's rule is that a missing texture is 1.0); now white in G and B. Staged so the suite refereed: fallback fix, then the PBR branch with everything still Blinn-Phong (all 8 unchanged), then the flip (only `model_viewer`, 3.4% of pixels at the sphere rim, and `texture_filtering`, floor ~2% darker from kD = 1 - F, changed). New render test `material_grid` (`model_viewer --material-grid`): gold spheres, roughness 0.1-1.0 across, metallic 1 over 0, two point lights besides the sun. Verified it fails with metallic forced to 0 (12.2%), roughness forced constant (5.4%) and Cook-Torrance switched off (12.7%). `test_scene` gained `--capture` and was checked by eye. Expected look, not a bug: smooth metals are black except for highlights, because there is no environment lighting to reflect.
+
 Added 2026-11-16: **mipmaps and anisotropic filtering.** `TextureLoader::createFromPixels` (which `load()` now calls) gives every texture a full mip chain when its format supports linear-filtered blits; `MemoryManager::uploadToImage` copies level 0, then blits each level from the one above, moving each level TRANSFER_DST -> TRANSFER_SRC -> SHADER_READ_ONLY. `Image`/`createImage` take an optional `mipLevels` (default 1: render targets must stay single-level, since an attachment view may cover only one level). `Texture`'s sampler is trilinear with `maxLod` = level count and anisotropy at `VulkanDevice::maxSamplerAnisotropy()` (the device now enables `samplerAnisotropy` when offered). New render test `texture_filtering`: `model_viewer --checker-floor`, a 1024x1024 checker tiled 8x over a 400-unit floor (`createPlane` gained `uvRepeat`). Verified it fails with mipmaps off (28.6% of pixels without anisotropy, 1.3% with it) and with anisotropy off (22.1%); this GPU gives 16x (logged at debug level when a texture loads); states compared in `docs/screenshots/texture_filtering_states.png`. Gotcha found on the way: with 2-texel squares untiled, 16x anisotropy never needed a level below 0, so the test could not see mipmaps; the texels had to get smaller. `vkeng_add_render_test` passes extra arguments after `frame` to the viewer.
 
 Added 2026-11-16: **transparency render test** (`assets/rd/transparency.rd`, the only scene using `Opacity`). Three groups: three overlapping spheres for back-to-front sort order, glass half over a bright highlight for HDR blending, an opaque cube in front of a transparent one for the depth test. Verified that the test has teeth: reversing the transparent sort comparator fails only this test (3.3% of pixels).
@@ -118,7 +120,7 @@ Fixed 2026-07-19 (committed since): `Logger::log()` null source-location crash â
 
 | Gap | Severity |
 |---|---|
-| Lighting is Blinn-Phong with metallic/roughness adjustments (`shader.frag:184`), not a physically based BRDF | Medium |
+| No image-based lighting: ambient is a flat term on the diffuse body only, so metals are dark away from their highlights | Medium |
 | OBJ is the only model format; the material slots follow glTF but there is no glTF loader | Medium |
 | Post-processing is bloom + tone mapping only: no auto-exposure or screen-space effects | Low |
 | Transparent objects cast no shadows (the shadow pass draws opaque draws only); sorting is per object origin, so intersecting or two-sided transparent shapes can blend in the wrong order | Low |
@@ -135,12 +137,12 @@ Fixed 2026-07-19 (committed since): `Logger::log()` null source-location crash â
 
 Done: Windows smoke test, shadow sampling, RD scene support to full geometry-spec coverage, stub removal,
 render regression tests, rendering setup moved out of the apps, HDR render target and bloom, mipmaps and
-anisotropic filtering (both 2026-11-16).
+anisotropic filtering, Cook-Torrance shading (all 2026-11-16).
 
-1. Cook-Torrance PBR with glTF loading
+1. glTF loading (stage 2 of PBR; stage 1, Cook-Torrance shading, done 2026-11-16)
 2. Shadows fitted to the scene
 3. MSAA (the HDR target would need a resolve step)
-4. Later, if wanted: auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
+4. Later, if wanted: image-based lighting (environment map, split-sum), auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
    instancing wiring, hierarchical culling
 
 ### Educational projects (added 2026-11-10)

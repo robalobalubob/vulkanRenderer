@@ -127,10 +127,12 @@ namespace vkeng {
                 "__fallback_normal", device_->getDevice(), imageResult.getValue());
         }
 
-        // Create 1x1 default metallic-roughness fallback (metallic=0, roughness=1.0)
-        // glTF packs: G=roughness, B=metallic
+        // Create 1x1 default metallic-roughness fallback. glTF packs G=roughness,
+        // B=metallic, and the shader multiplies the material's factors by them, so
+        // "no texture" must be 1.0 in both channels (glTF's rule). B=0 here would
+        // force every untextured material to metallic 0, whatever its factor.
         {
-            uint32_t mrPixel = 0xFF00FF00; // RGBA: R=0, G=255(roughness=1), B=0(metallic=0), A=255 (little-endian)
+            uint32_t mrPixel = 0xFFFFFF00; // RGBA: R=0, G=255(roughness x1), B=255(metallic x1), A=255 (little-endian)
             auto imageResult = memoryManager_->createImage(
                 1, 1, VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);

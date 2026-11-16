@@ -75,6 +75,7 @@ namespace vkeng {
     enum MaterialFlagBits : uint32_t {
         MaterialFlagUnlit     = 1u << 0,  ///< Skip lighting; emissive * vertex colour is the final colour
         MaterialFlagAlphaMask = 1u << 1,  ///< Discard fragments below alphaCutoff
+        MaterialFlagCookTorrance = 1u << 2, ///< Cook-Torrance BRDF; otherwise Blinn-Phong
     };
 
     /**
@@ -94,7 +95,7 @@ namespace vkeng {
         alignas(16) glm::vec4 emissiveAndCutoff{0.f, 0.f, 0.f, 0.5f}; ///< Emissive (rgb), alpha cutoff (a)
         alignas(16) glm::vec4 specularAndShininess{0.35f, 0.35f, 0.35f, 32.f}; ///< Specular color (rgb), shininess (a)
         alignas(16) glm::vec4 pbrFactors{0.f, 1.f, 1.f, 1.f};       ///< metallic, roughness, normalScale, occlusionStrength
-        alignas(16) glm::uvec4 flags{0u, 0u, 0u, 0u};               ///< x = MaterialFlagBits, yzw reserved
+        alignas(16) glm::uvec4 flags{MaterialFlagCookTorrance, 0u, 0u, 0u}; ///< x = MaterialFlagBits, yzw reserved
     };
 
     /**

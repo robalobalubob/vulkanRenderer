@@ -60,6 +60,7 @@ void ModelViewerApp::onShutdown() {
     defaultMaterial_.reset();
     referenceMaterial_.reset();
     floorMaterial_.reset();
+    materialGridMaterials_.clear();
 }
 
 std::filesystem::path ModelViewerApp::resolveModelPath() const {
@@ -115,6 +116,9 @@ void ModelViewerApp::initScene() {
     if (config_.viewer.checkerFloor) {
         addCheckerFloor();
     }
+    if (config_.viewer.materialGrid) {
+        addMaterialGrid();
+    }
 
     // --- Lights ---
     // Directional sun (matches the old hardcoded values)
@@ -160,7 +164,8 @@ void ModelViewerApp::loadModelMesh() {
     LOG_INFO(GENERAL, "Viewer mesh loaded with {}", toString(loadedMesh_->getNormalSource()));
 }
 
-void ModelViewerApp::configureCameraForScene(const glm::vec3& sceneCenter, float sceneRadius) {
+void ModelViewerApp::configureCameraForScene(const glm::vec3& sceneCenter, float sceneRadius,
+                                             float yawDegrees, float pitchDegrees) {
     const float aspectRatio = static_cast<float>(swapChain_->extent().width) / static_cast<float>(swapChain_->extent().height);
     const float safeSceneRadius = std::max(sceneRadius, 0.5f);
 
@@ -176,14 +181,28 @@ void ModelViewerApp::configureCameraForScene(const glm::vec3& sceneCenter, float
     camera_->lookAt(sceneCenter);
 
     orbitController_ = std::make_shared<OrbitCameraController>(*camera_, *inputManager_, sceneCenter);
-    orbitController_->setHomeView(sceneCenter, framedDistance, 45.0f, 20.0f);
+    orbitController_->setHomeView(sceneCenter, framedDistance, yawDegrees, pitchDegrees);
     orbitController_->reset();
 
     LOG_INFO(CAMERA, "Framed comparison scene at center ({}, {}, {}) with radius {} and distance {}",
              sceneCenter.x, sceneCenter.y, sceneCenter.z, safeSceneRadius, framedDistance);
 }
 
+// The material grid's layout (addMaterialGrid builds it, layoutComparisonScene frames it)
+constexpr int kMaterialGridColumns = 6;
+constexpr float kMaterialGridSpacing = 2.5f;
+constexpr float kMaterialGridHalfWidth = 0.5f * (kMaterialGridColumns - 1) * kMaterialGridSpacing + 1.0f;
+
 void ModelViewerApp::layoutComparisonScene() {
+    if (materialGridNode_) {
+        // The grid replaces the comparison scene: frame it head-on (yaw 90 puts
+        // the camera on +z, see OrbitCameraController) so every sphere is seen
+        // from the same angle and only its material differs.
+        // configureCameraForScene leaves a 1.5x margin around the radius it's given;
+        // the grid needs less, so it passes a smaller radius.
+        configureCameraForScene(glm::vec3(0.0f), kMaterialGridHalfWidth * 0.75f, 90.0f, 0.0f);
+        return;
+    }
     if (!loadedMesh_ || !referenceMesh_ || !modelNode_ || !referenceNode_) {
         return;
     }
@@ -284,6 +303,71 @@ void ModelViewerApp::onUpdate(float deltaTime) {
 void ModelViewerApp::onRender() {
     renderer_->drawFrame(*rootNode_, *camera_);
     frameCount_++;
+}
+
+// ============================================================================
+// Material grid (PBR test)
+// ============================================================================
+
+void ModelViewerApp::addMaterialGrid() {
+    // The standard way to check a PBR shader: one base colour, with roughness
+    // rising left to right (0.1 to 1.0) and metallic 1 on the top row, 0 on the
+    // bottom. What to look for:
+    // - Highlights grow wider and dimmer to the right, but stay about as bright
+    //   in total (the GGX distribution is normalized).
+    // - Top row (metal): the highlight takes the base colour, and the body is
+    //   dark, because metals have no diffuse part and there is no environment
+    //   lighting yet to reflect.
+    // - Bottom row (dielectric): a coloured diffuse body with white highlights
+    //   (F0 = 4%, colourless), which brighten toward the rims (Fresnel).
+    // The base colour is roughly the measured F0 of gold, in linear values.
+    modelNode_->setActive(false);
+    referenceNode_->setActive(false);
+
+    const glm::vec4 gold(1.0f, 0.766f, 0.336f, 1.0f);
+    auto sphereMesh = PrimitiveFactory::createUvSphere(memoryManager_, 1.0f, 48, 96);
+    materialGridNode_ = std::make_shared<SceneNode>("MaterialGrid");
+
+    for (int row = 0; row < 2; ++row) {
+        const float metallic = (row == 0) ? 1.0f : 0.0f;
+        const float y = (row == 0) ? 0.5f * kMaterialGridSpacing : -0.5f * kMaterialGridSpacing;
+        for (int column = 0; column < kMaterialGridColumns; ++column) {
+            const float roughness = 0.1f + 0.9f * static_cast<float>(column) / (kMaterialGridColumns - 1);
+            auto material = std::make_shared<Material>(
+                "grid_m" + std::to_string(row == 0 ? 1 : 0) + "_r" + std::to_string(column));
+            material->setBaseColorFactor(gold);
+            material->setMetallicFactor(metallic);
+            material->setRoughnessFactor(roughness);
+            renderer_->createMaterialDescriptors(*material);
+            materialGridMaterials_.push_back(material);
+
+            auto node = std::make_shared<SceneNode>("GridSphere_" + std::to_string(row) + "_" + std::to_string(column));
+            const float x = (static_cast<float>(column) - 0.5f * (kMaterialGridColumns - 1)) * kMaterialGridSpacing;
+            node->getTransform().setPosition(glm::vec3(x, y, 0.0f));
+            node->addComponent<MeshRenderer>(sphereMesh, material);
+            materialGridNode_->addChild(node);
+        }
+    }
+
+    // Two white point lights in front, up left and lower right, so each sphere
+    // shows two highlights of different shapes besides the sun's. At about 10
+    // units, inverse-square falloff leaves each light near 0.15 at the spheres,
+    // dim next to the sun (1.35) but enough for a visible highlight.
+    const glm::vec3 lightPositions[] = {{-6.0f, 5.0f, 8.0f}, {7.0f, -2.0f, 7.0f}};
+    const float lightIntensities[] = {20.0f, 12.0f};
+    for (int i = 0; i < 2; ++i) {
+        auto lightNode = std::make_shared<SceneNode>("GridLight" + std::to_string(i));
+        lightNode->getTransform().setPosition(lightPositions[i]);
+        auto light = lightNode->addComponent<Light>();
+        light->setType(LightType::Point);
+        light->setColor({1.0f, 1.0f, 1.0f});
+        light->setIntensity(lightIntensities[i]);
+        light->setRange(40.0f);
+        materialGridNode_->addChild(lightNode);
+    }
+
+    rootNode_->addChild(materialGridNode_);
+    LOG_INFO(GENERAL, "Added material grid: {} roughness steps x metallic 0/1", kMaterialGridColumns);
 }
 
 // ============================================================================

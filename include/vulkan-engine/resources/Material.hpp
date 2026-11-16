@@ -18,6 +18,19 @@ enum class AlphaMode {
     Blend
 };
 
+/**
+ * @brief Which lighting model the scene shader applies to a material.
+ *
+ * - CookTorrance: physically based metallic-roughness model (glTF's), the default.
+ * - BlinnPhong: the older empirical model, driven by specularColor and shininess.
+ *   RD scenes keep it, because the RD format specifies Phong-style shaders
+ *   (matte, plastic, metal with Ka/Kd/Ks and a specular exponent).
+ */
+enum class ShadingModel {
+    CookTorrance,
+    BlinnPhong
+};
+
 struct MaterialFactors {
     glm::vec4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     glm::vec3 emissiveFactor{0.0f, 0.0f, 0.0f};
@@ -32,6 +45,9 @@ struct MaterialFactors {
     /// Skip lighting entirely; base color and emissive give the final color.
     /// Mirrors glTF's KHR_materials_unlit.
     bool unlit = false;
+    /// Lighting model. CookTorrance reads metallic/roughness; BlinnPhong reads
+    /// specularColor/shininess (roughness only widens its highlight).
+    ShadingModel shadingModel = ShadingModel::CookTorrance;
 };
 
 struct MaterialTextures {
@@ -71,6 +87,7 @@ public:
     void setShininess(float shininess) { m_factors.shininess = shininess; }
     void setDoubleSided(bool doubleSided) { m_factors.doubleSided = doubleSided; }
     void setUnlit(bool unlit) { m_factors.unlit = unlit; }
+    void setShadingModel(ShadingModel model) { m_factors.shadingModel = model; }
 
     void setBaseColorTexture(std::shared_ptr<Texture> texture) { m_textures.baseColor = std::move(texture); }
     void setNormalTexture(std::shared_ptr<Texture> texture) { m_textures.normal = std::move(texture); }

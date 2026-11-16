@@ -235,3 +235,5 @@ vkeng_add_render_test(transparency rd_viewer rd/transparency.rd 0)
 vkeng_add_render_test(model_viewer model_viewer cube.obj "")
 # Texture filtering: mipmaps and anisotropic filtering on a grazing checker floor
 vkeng_add_render_test(texture_filtering model_viewer cube.obj "" --checker-floor)
+# Cook-Torrance PBR: gold spheres, roughness 0.1-1.0 across, metallic 1 (top) and 0 (bottom)
+vkeng_add_render_test(material_grid model_viewer cube.obj "" --material-grid)

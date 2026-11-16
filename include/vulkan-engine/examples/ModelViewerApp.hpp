@@ -35,11 +35,13 @@ private:
     std::filesystem::path resolveModelPath() const;
     void loadModelMesh();
     void layoutComparisonScene();
-    void configureCameraForScene(const glm::vec3& sceneCenter, float sceneRadius);
+    void configureCameraForScene(const glm::vec3& sceneCenter, float sceneRadius,
+                                 float yawDegrees = 45.0f, float pitchDegrees = 20.0f);
     void setDebugShadingMode(DebugShadingMode mode);
     void toggleGeneratedNormalMode();
     void logViewerControls() const;
     void addCheckerFloor();
+    void addMaterialGrid();
 
     std::shared_ptr<Mesh> loadedMesh_{};
     std::shared_ptr<Mesh> referenceMesh_{};
@@ -51,6 +53,8 @@ private:
     std::shared_ptr<SceneNode> referenceNode_{};
     std::shared_ptr<SceneNode> floorNode_{};          ///< Only with --checker-floor
     std::shared_ptr<Material> floorMaterial_{};
+    std::shared_ptr<SceneNode> materialGridNode_{};   ///< Only with --material-grid
+    std::vector<std::shared_ptr<Material>> materialGridMaterials_{};
 
     std::unique_ptr<MeshLoader> meshLoader_{};
     std::shared_ptr<OrbitCameraController> orbitController_{};

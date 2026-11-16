@@ -1301,6 +1301,9 @@ void RdParser::flushFrame() {
             factors.shininess = s.specularExponent;
             factors.roughnessFactor = 0.0f;  // pass the RD specular exponent through unmodified
             factors.metallicFactor = 0.0f;
+            // RD's matte/plastic/metal shaders are a Phong-style specification,
+            // and the Ka/Kd/Ks mapping above is written for it.
+            factors.shadingModel = ShadingModel::BlinnPhong;
             factors.doubleSided = record.doubleSided;
             factors.unlit = record.unlit;
             const AlphaMode alphaMode = (s.opacity < 0.999f) ? AlphaMode::Blend : AlphaMode::Opaque;

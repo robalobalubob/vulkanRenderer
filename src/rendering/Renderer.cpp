@@ -469,6 +469,7 @@ uint32_t Renderer::internMaterial(const Material* material) {
         uint32_t flags = 0;
         if (factors.unlit) flags |= MaterialFlagUnlit;
         if (material->getAlphaMode() == AlphaMode::Mask) flags |= MaterialFlagAlphaMask;
+        if (factors.shadingModel == ShadingModel::CookTorrance) flags |= MaterialFlagCookTorrance;
         gpu.flags.x = flags;
     }
     // A null material keeps GpuMaterial's defaults: white, opaque, lit.

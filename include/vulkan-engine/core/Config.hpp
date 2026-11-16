@@ -56,6 +56,7 @@ namespace vkeng {
         struct Viewer {
             std::string modelPath = "cube.obj";     ///< Startup model path; relative paths prefer staged assets
             bool checkerFloor = false;              ///< Add a large checkerboard floor (texture filtering test)
+            bool materialGrid = false;              ///< Show a metallic x roughness sphere grid instead of the model (PBR test)
         } viewer;
     };
 

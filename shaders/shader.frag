@@ -26,6 +26,9 @@ layout(set = 0, binding = 0) uniform GlobalUbo {
 // Boolean material properties (must match MaterialFlagBits in Uniforms.hpp)
 const uint MATERIAL_FLAG_UNLIT      = 1u;
 const uint MATERIAL_FLAG_ALPHA_MASK = 2u;
+const uint MATERIAL_FLAG_COOK_TORRANCE = 4u;
+
+const float PI = 3.14159265359;
 
 struct Material {
     vec4 baseColorFactor;
@@ -103,6 +106,39 @@ float calculateShadow(vec4 lightSpacePos, vec3 normal, vec3 lightDir) {
     return shadow;
 }
 
+// ============================================================================
+// Cook-Torrance microfacet BRDF (metallic-roughness, as in glTF)
+//
+//   f = kD * albedo / PI  +  D * G * F / (4 * NdotL * NdotV)
+//
+// D: how many microfacets face the half vector (GGX / Trowbridge-Reitz)
+// G: how many of those are neither shadowed nor masked (Smith, Schlick-GGX)
+// F: how much light a facet reflects rather than refracts (Schlick's Fresnel)
+// ============================================================================
+
+float distributionGGX(float NdotH, float alpha) {
+    float a2 = alpha * alpha;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d);
+}
+
+// Schlick-GGX for one direction. k = (roughness + 1)^2 / 8 is the remapping
+// Karis (UE4, 2013) recommends for analytic lights; it keeps very smooth
+// surfaces from going "hot" at grazing angles.
+float geometrySchlickGGX(float NdotX, float k) {
+    return NdotX / (NdotX * (1.0 - k) + k);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return geometrySchlickGGX(NdotV, k) * geometrySchlickGGX(NdotL, k);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
 vec3 getNormal(float normalScale) {
     vec3 N = normalize(fragWorldNormal);
     vec3 T = normalize(fragWorldTangent);
@@ -173,21 +209,38 @@ void main() {
         return;
     }
 
-    // --- Lit shading: accumulate per-light Blinn-Phong with PBR modulation ---
-    vec3 viewDir = normalize(ubo.cameraPosition.xyz - fragWorldPosition);
-    vec3 specColor = material.specularAndShininess.rgb;
-    float shininess = max(material.specularAndShininess.a, 1.0);
+    // --- Lit shading ---
+    // Two lighting models share the light loop: Cook-Torrance (physically
+    // based, the default) and Blinn-Phong (kept for RD scenes, whose format
+    // specifies Phong-style shaders). MATERIAL_FLAG_COOK_TORRANCE picks one.
+    bool cookTorrance = (material.flags.x & MATERIAL_FLAG_COOK_TORRANCE) != 0u;
 
-    // Metallic modulation: metallic surfaces use base color as specular, reduce diffuse
-    vec3 dielectricSpecular = specColor;
-    vec3 effectiveSpecColor = mix(dielectricSpecular, baseColor, metallic);
+    vec3 viewDir = normalize(ubo.cameraPosition.xyz - fragWorldPosition);
+
+    // Metals have no diffuse body: their colour is all in the specular reflection.
     vec3 effectiveDiffuseColor = baseColor * (1.0 - metallic);
 
-    // Roughness affects shininess: rough surfaces have wider, dimmer highlights
-    float effectiveShininess = shininess * max(1.0 - roughness, 0.01);
-    effectiveShininess = max(effectiveShininess, 1.0);
+    // Blinn-Phong inputs
+    vec3 specColor = material.specularAndShininess.rgb;
+    float shininess = max(material.specularAndShininess.a, 1.0);
+    vec3 effectiveSpecColor = mix(specColor, baseColor, metallic);
+    float effectiveShininess = max(shininess * max(1.0 - roughness, 0.01), 1.0);
 
-    // Start with ambient (modulated by occlusion)
+    // Cook-Torrance inputs.
+    // F0 is the reflectance looking straight at the surface: about 4% for
+    // dielectrics (plastic, paint, stone), the base colour itself for metals.
+    vec3 F0 = mix(vec3(0.04), baseColor, metallic);
+    // Clamp roughness away from 0: a perfect mirror lit by a point light gives
+    // a one-pixel spike of enormous value, which bloom turns into fireflies.
+    float perceptualRoughness = clamp(roughness, 0.045, 1.0);
+    // alpha = roughness^2 makes the roughness slider perceptually even
+    // (Burley, Disney 2012).
+    float alphaRoughness = perceptualRoughness * perceptualRoughness;
+    float NdotV = max(dot(normal, viewDir), 1e-4);
+
+    // Ambient: a flat fill light on the diffuse body. There is no environment
+    // lighting yet, so metals (no diffuse) get no ambient and look dark away
+    // from their highlights. That is expected until image-based lighting exists.
     vec3 ambient = ubo.ambientColor.rgb * effectiveDiffuseColor;
     ambient = mix(ambient, ambient * occlusion, occlusionStrength);
     vec3 lighting = ambient;
@@ -234,27 +287,45 @@ void main() {
             }
         }
 
-        // Diffuse (Lambertian)
         float NdotL = max(dot(normal, L), 0.0);
-        vec3 diffuse = effectiveDiffuseColor * NdotL;
-
-        // Specular (Blinn-Phong)
-        float spec = 0.0;
-        if (NdotL > 0.0) {
-            vec3 H = normalize(L + viewDir);
-            spec = pow(max(dot(normal, H), 0.0), effectiveShininess);
-        }
-        vec3 specular = effectiveSpecColor * spec;
-
-        // Apply shadow factor to directional light contributions
         float lightShadow = (lightType < 0.5) ? shadowFactor : 1.0;
+        vec3 lightColor = light.colorAndIntensity.rgb * light.colorAndIntensity.a
+                        * attenuation * lightShadow;
 
-        vec3 lightContrib = (diffuse + specular)
-                          * light.colorAndIntensity.rgb
-                          * light.colorAndIntensity.a
-                          * attenuation
-                          * lightShadow;
-        lighting += lightContrib;
+        vec3 reflected;
+        if (cookTorrance) {
+            // Light units: a light's "intensity" is what a white Lambertian
+            // surface facing it reflects (the convention the Blinn-Phong path
+            // has always used). The textbook BRDF's diffuse term is albedo / PI,
+            // so PI is folded into the light: diffuse loses its 1/PI and the
+            // specular term gains a factor PI. Their ratio is unchanged, and
+            // existing light intensities keep their meaning.
+            vec3 H = normalize(L + viewDir);
+            float NdotH = max(dot(normal, H), 0.0);
+            float VdotH = max(dot(viewDir, H), 0.0);
+
+            float D = distributionGGX(NdotH, alphaRoughness);
+            float G = geometrySmith(NdotV, NdotL, perceptualRoughness);
+            vec3  F = fresnelSchlick(VdotH, F0);
+
+            vec3 specularBrdf = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
+            // Energy conservation: light reflected at the surface (F) is not
+            // available for diffuse scattering.
+            vec3 kD = vec3(1.0) - F;
+
+            reflected = (kD * effectiveDiffuseColor + PI * specularBrdf) * NdotL;
+        } else {
+            // Blinn-Phong: Lambertian diffuse plus a cosine-power highlight.
+            vec3 diffuse = effectiveDiffuseColor * NdotL;
+            float spec = 0.0;
+            if (NdotL > 0.0) {
+                vec3 H = normalize(L + viewDir);
+                spec = pow(max(dot(normal, H), 0.0), effectiveShininess);
+            }
+            reflected = diffuse + effectiveSpecColor * spec;
+        }
+
+        lighting += reflected * lightColor;
     }
 
     // Add emissive (unaffected by lighting)

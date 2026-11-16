@@ -21,8 +21,10 @@ int main(int argc, char** argv) {
             capturePath = argv[++i];
         } else if (arg == "--checker-floor") {
             config.viewer.checkerFloor = true;
+        } else if (arg == "--material-grid") {
+            config.viewer.materialGrid = true;
         } else if (arg.rfind("--", 0) == 0) {
-            std::fprintf(stderr, "Usage: model_viewer [model.obj] [--checker-floor] [--capture <out.ppm>]\n");
+            std::fprintf(stderr, "Usage: model_viewer [model.obj] [--checker-floor] [--material-grid] [--capture <out.ppm>]\n");
             return EXIT_FAILURE;
         } else {
             config.viewer.modelPath = arg;
