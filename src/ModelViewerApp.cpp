@@ -128,6 +128,11 @@ void ModelViewerApp::initScene() {
     sunLight->setType(LightType::Directional);
     sunLight->setColor({1.0f, 0.98f, 0.95f});
     sunLight->setIntensity(1.35f);
+    if (materialGridNode_) {
+        // At full strength the sun saturates the dielectric row's diffuse body
+        // after tone mapping, hiding its faint white highlights and Fresnel rims.
+        sunLight->setIntensity(0.6f);
+    }
     rootNode_->addChild(sunNode);
 
     layoutComparisonScene();
@@ -318,8 +323,9 @@ void ModelViewerApp::addMaterialGrid() {
     // - Top row (metal): the highlight takes the base colour, and the body is
     //   dark, because metals have no diffuse part and there is no environment
     //   lighting yet to reflect.
-    // - Bottom row (dielectric): a coloured diffuse body with white highlights
-    //   (F0 = 4%, colourless), which brighten toward the rims (Fresnel).
+    // - Bottom row (dielectric): a coloured diffuse body with small white
+    //   highlights (F0 = 4%, colourless), visible on the smooth spheres and
+    //   spread too thin to see on the rough ones.
     // The base colour is roughly the measured F0 of gold, in linear values.
     modelNode_->setActive(false);
     referenceNode_->setActive(false);
