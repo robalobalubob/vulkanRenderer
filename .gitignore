@@ -168,3 +168,6 @@ assets/*
 
 # Personal study material (Vulkan lecture series), not part of the renderer
 lessons/
+
+# Generated glTF test asset (tools/make_gltf_test_asset.py)
+!assets/gltf/

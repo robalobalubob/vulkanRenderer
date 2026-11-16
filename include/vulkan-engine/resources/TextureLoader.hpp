@@ -7,6 +7,19 @@
 
 namespace vkeng {
 
+    /**
+     * @brief How a texture's 8-bit values are encoded
+     *
+     * Colour images (base colour, emissive) are authored gamma-encoded, so they
+     * use an _SRGB format and the sampler decodes them to linear on read.
+     * Data images (normal, metallic-roughness, occlusion) store plain numbers;
+     * decoding them as sRGB would bend every value (0.5 would read as ~0.21).
+     */
+    enum class TextureColorSpace {
+        Srgb,    ///< VK_FORMAT_R8G8B8A8_SRGB: colour data
+        Linear   ///< VK_FORMAT_R8G8B8A8_UNORM: non-colour data
+    };
+
     class TextureLoader : public ResourceLoader<Texture> {
     public:
         explicit TextureLoader(std::shared_ptr<MemoryManager> memoryManager, VulkanDevice& device);
@@ -27,6 +40,17 @@ namespace vkeng {
          * (such as the model viewer's checker floor) take exactly the same
          * upload path as file textures.
          */
+        /**
+         * @brief Decodes an encoded image (PNG, JPEG, ...) held in memory and uploads it
+         * @param name Resource name, used in logs
+         * @param encoded The file's bytes, e.g. from a .glb chunk or a base64 data URI
+         * @param size Number of bytes
+         * @param colorSpace Srgb for colour images, Linear for data maps
+         * @return The texture, or an error if the bytes could not be decoded or uploaded
+         */
+        Result<std::shared_ptr<Texture>> loadFromMemory(const std::string& name, const uint8_t* encoded,
+                                                        size_t size, TextureColorSpace colorSpace);
+
         Result<std::shared_ptr<Texture>> createFromPixels(const std::string& name, const void* pixels,
                                                           uint32_t width, uint32_t height,
                                                           VkFormat format = VK_FORMAT_R8G8B8A8_SRGB);

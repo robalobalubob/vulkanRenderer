@@ -2,6 +2,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <cstdint>
 #include "vulkan-engine/resources/TextureLoader.hpp"
 #include "vulkan-engine/core/Logger.hpp"
 
@@ -46,6 +47,32 @@ Result<std::shared_ptr<Texture>> TextureLoader::load(const std::string& path) {
 
     if (result) {
         LOG_INFO(RENDERING, "Successfully loaded texture: {} ({}x{})", path, texWidth, texHeight);
+    }
+    return result;
+}
+
+Result<std::shared_ptr<Texture>> TextureLoader::loadFromMemory(const std::string& name, const uint8_t* encoded,
+                                                              size_t size, TextureColorSpace colorSpace) {
+    if (size > static_cast<size_t>(INT32_MAX)) {
+        return Result<std::shared_ptr<Texture>>(Error("Encoded image too large: " + name));
+    }
+    int texWidth, texHeight, texChannels;
+    stbi_uc* pixels = stbi_load_from_memory(encoded, static_cast<int>(size), &texWidth, &texHeight,
+                                            &texChannels, STBI_rgb_alpha);
+    if (!pixels) {
+        return Result<std::shared_ptr<Texture>>(
+            Error("Failed to decode image " + name + ": " + stbi_failure_reason()));
+    }
+
+    const VkFormat format = colorSpace == TextureColorSpace::Srgb ? VK_FORMAT_R8G8B8A8_SRGB
+                                                                  : VK_FORMAT_R8G8B8A8_UNORM;
+    auto result = createFromPixels(name, pixels, static_cast<uint32_t>(texWidth),
+                                   static_cast<uint32_t>(texHeight), format);
+    stbi_image_free(pixels);
+
+    if (result) {
+        LOG_INFO(RENDERING, "Decoded texture: {} ({}x{}, {})", name, texWidth, texHeight,
+                 colorSpace == TextureColorSpace::Srgb ? "sRGB" : "linear");
     }
     return result;
 }

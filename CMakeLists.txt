@@ -135,6 +135,8 @@ add_library(vulkan-engine STATIC
     src/rendering/ShadowPass.cpp
     src/rendering/Vertex.cpp
     # Resources
+    src/resources/GltfDocument.cpp
+    src/resources/Json.cpp
     src/resources/Material.cpp
     src/resources/Mesh.cpp
     src/resources/MeshLoader.cpp
@@ -207,6 +209,23 @@ endforeach()
 enable_testing()
 
 add_executable(compare_ppm tests/compare_ppm.cpp)
+
+# Unit tests: plain executables that return the number of failed checks.
+add_executable(json_tests tests/json_tests.cpp)
+target_link_libraries(json_tests PRIVATE vulkan-engine)
+add_test(NAME unit_json COMMAND json_tests)
+add_executable(gltf_tests tests/gltf_tests.cpp)
+target_link_libraries(gltf_tests PRIVATE vulkan-engine)
+add_test(NAME unit_gltf COMMAND gltf_tests)
+
+# Differential test: our glTF parser against cgltf (used only here, never in the renderer).
+add_executable(gltf_oracle_test tests/gltf_oracle_test.cpp)
+target_include_directories(gltf_oracle_test PRIVATE third_party/include)
+target_link_libraries(gltf_oracle_test PRIVATE vulkan-engine)
+add_test(NAME unit_gltf_oracle COMMAND gltf_oracle_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene.gltf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene.glb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene_embedded.gltf")
 
 # Extra arguments after `frame` are passed to the viewer (e.g. --checker-floor).
 # They travel to the script joined with "|", since -D values cannot hold a list.
