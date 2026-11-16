@@ -14,6 +14,8 @@ What the scene exercises (each item is something a loader can get wrong):
   - node hierarchy: a matrix node, TRS nodes, non-uniform scale on a parent
     whose child compensates for it, a rotated child of that parent (shear), a
     mirrored node (negative scale flips the triangle winding)
+  - a primitive with POSITION only: no normals, no indices, no material,
+    drawn plain and mirrored
   - interleaved vertex data (byteStride), several accessors in one bufferView
     (accessor byteOffset), accessors shared between two meshes
   - unsigned byte, short and int indices; normalized unsigned byte colours and
@@ -22,7 +24,8 @@ What the scene exercises (each item is something a loader can get wrong):
   - textures: sRGB base colour, linear normal map, one linear ORM image used as
     both occlusion (R) and metallic-roughness (G, B)
   - tangents supplied in the file (slab) and tangents the loader must compute
-    (cutout quad and the double-sided quad), all bump-mapped with one normal map
+    (cutout quad, double-sided quad, mirrored cube), all bump-mapped with one
+    normal map
   - alpha mask, and a double-sided quad whose front faces away from the camera
 """
 
@@ -300,6 +303,19 @@ def build():
     a_qa_idx = b.accessor(v_qidx, USHORT, 6, "SCALAR", 0)
     a_qb_idx = b.accessor(v_qidx, USHORT, 6, "SCALAR", 12)
 
+    # ---- Tent: a lopsided tetrahedron with POSITION only. No NORMAL (the loader
+    # must make flat normals), no indices (draw vertices in order), no material
+    # (glTF's default material). Drawn twice, once mirrored.
+    tA, tB, tC, tD = [0, 0, 0], [1, 0, 0], [0.2, 0, 0.8], [0.3, 1.0, 0.25]
+    tent_tris = [[tA, tB, tC], [tA, tB, tD], [tB, tC, tD], [tC, tA, tD]]
+    centre = [sum(p[i] for p in (tA, tB, tC, tD)) / 4 for i in range(3)]
+    tent = []
+    for tri in tent_tris:
+        order = fix_winding(tri, [0, 1, 2], lambda c: sub(c, centre))
+        tent += [tri[k] for k in order]
+    a_tent = b.accessor(b.view(b"".join(struct.pack("<3f", *p) for p in tent), ARRAY_BUFFER), FLOAT, len(tent),
+                        "VEC3", minmax=bounds(tent))
+
     cube_attrs = {"POSITION": a_cube_pos, "NORMAL": a_cube_nrm, "TEXCOORD_0": a_cube_uv, "TANGENT": a_cube_tan}
     meshes = [
         {"name": "slab", "primitives": [{"attributes": cube_attrs, "indices": a_cube_idx16, "material": 0}]},
@@ -318,6 +334,7 @@ def build():
             {"attributes": {"POSITION": a_qb_pos, "NORMAL": a_qb_nrm, "TEXCOORD_0": a_qb_uv},
              "indices": a_qb_idx, "material": 5},
         ]},
+        {"name": "tent", "primitives": [{"attributes": {"POSITION": a_tent}}]},
     ]
 
     materials = [
@@ -331,7 +348,10 @@ def build():
          "pbrMetallicRoughness": {"baseColorFactor": [1.0, 0.78, 0.34, 1.0],
                                   "metallicRoughnessTexture": {"index": 2}},
          "occlusionTexture": {"index": 2, "strength": 1.0}},
-        {"name": "vertex_colored", "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 0.6}},
+        # Bumps on the mirrored cube: computed tangents, and a mirror flips the
+        # bitangent's handedness, so the loader must negate tangent w there
+        {"name": "vertex_colored", "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 0.6},
+         "normalTexture": {"index": 1}},
         {"name": "cutout",
          "pbrMetallicRoughness": {"baseColorTexture": {"index": 3}, "metallicFactor": 0.0, "roughnessFactor": 0.8},
          "normalTexture": {"index": 1}, "alphaMode": "MASK", "alphaCutoff": 0.5},
@@ -348,7 +368,7 @@ def build():
     root_matrix = [c, 0, -s, 0,  0, 1, 0, 0,  s, 0, c, 0,  0, 0, 0, 1]   # column-major rotation of 25 deg about +Y
 
     nodes = [
-        {"name": "root", "matrix": root_matrix, "children": [1, 2, 4, 5]},
+        {"name": "root", "matrix": root_matrix, "children": [1, 2, 4, 5, 7, 8]},
         {"name": "slab", "mesh": 0, "translation": [0, -0.1, 0], "scale": [3.0, 0.2, 2.0]},
         {"name": "pillar", "mesh": 1, "translation": [-0.9, 0.5, -0.2], "rotation": quat_y(45),
          "scale": [0.5, 1.0, 0.5], "children": [3, 6]},
@@ -364,6 +384,10 @@ def build():
         # multiplying matrices draws it as a plain rotated box.
         {"name": "sheared_block", "mesh": 1, "translation": [1.0, -0.1, 0.0], "rotation": quat_z(35),
          "scale": [0.8, 0.25, 0.5]},
+        {"name": "tent", "mesh": 5, "translation": [-1.35, 0.0, 0.45], "scale": [0.35, 0.35, 0.35]},
+        # The same tent mirrored: flat normals must come from the file's winding,
+        # and the winding is reversed afterwards
+        {"name": "tent_mirrored", "mesh": 5, "translation": [-0.35, 0.0, 0.75], "scale": [-0.35, 0.35, 0.35]},
     ]
 
     return b, meshes, materials, nodes

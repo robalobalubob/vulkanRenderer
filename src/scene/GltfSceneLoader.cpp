@@ -386,6 +386,11 @@ Result<GltfScene> GltfSceneLoader::load(const std::string& path) {
 
     GltfScene scene;
     scene.warnings = doc.getValue().warnings;
+    for (const auto& ext : doc.getValue().extensionsUsed) {
+        // Optional by definition (required ones were rejected), but say so: the file
+        // may look different in a viewer that supports it.
+        scene.warnings.push_back("optional extension " + ext + " ignored");
+    }
     const std::string label = std::filesystem::u8path(path).filename().u8string();
     try {
         Builder builder(doc.getValue(), m_memoryManager, m_device, label, scene);

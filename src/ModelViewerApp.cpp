@@ -367,7 +367,7 @@ void ModelViewerApp::addMaterialGrid() {
     //   spread too thin to see on the rough ones.
     // The base colour is roughly the measured F0 of gold, in linear values.
     modelNode_->setActive(false);
-    referenceNode_->setActive(false);
+    if (referenceNode_) referenceNode_->setActive(false);   // absent in glTF mode
 
     const glm::vec4 gold(1.0f, 0.766f, 0.336f, 1.0f);
     auto sphereMesh = PrimitiveFactory::createUvSphere(memoryManager_, 1.0f, 48, 96);

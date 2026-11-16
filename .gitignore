@@ -171,3 +171,4 @@ lessons/
 
 # Generated glTF test asset (tools/make_gltf_test_asset.py)
 !assets/gltf/
+tools/node_modules/

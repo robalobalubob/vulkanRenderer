@@ -37,7 +37,9 @@
     1,
     2,
     4,
-    5
+    5,
+    7,
+    8
    ]
   },
   {
@@ -146,6 +148,34 @@
     0.25,
     0.5
    ]
+  },
+  {
+   "name": "tent",
+   "mesh": 5,
+   "translation": [
+    -1.35,
+    0.0,
+    0.45
+   ],
+   "scale": [
+    0.35,
+    0.35,
+    0.35
+   ]
+  },
+  {
+   "name": "tent_mirrored",
+   "mesh": 5,
+   "translation": [
+    -0.35,
+    0.0,
+    0.75
+   ],
+   "scale": [
+    -0.35,
+    0.35,
+    0.35
+   ]
   }
  ],
  "meshes": [
@@ -230,6 +260,16 @@
      "material": 5
     }
    ]
+  },
+  {
+   "name": "tent",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 20
+     }
+    }
+   ]
   }
  ],
  "materials": [
@@ -283,6 +323,9 @@
    "pbrMetallicRoughness": {
     "metallicFactor": 0.0,
     "roughnessFactor": 0.6
+   },
+   "normalTexture": {
+    "index": 1
    }
   },
   {
@@ -532,6 +575,22 @@
    "count": 6,
    "type": "SCALAR",
    "byteOffset": 12
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC3",
+   "min": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    0.800000011920929
+   ]
   }
  ],
  "bufferViews": [
@@ -616,12 +675,18 @@
    "byteOffset": 67404,
    "byteLength": 24,
    "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 67428,
+   "byteLength": 144,
+   "target": 34962
   }
  ],
  "buffers": [
   {
    "uri": "test_scene.bin",
-   "byteLength": 67428
+   "byteLength": 67572
   }
  ]
 }
