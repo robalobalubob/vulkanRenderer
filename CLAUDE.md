@@ -144,6 +144,13 @@ render regression tests, rendering setup moved out of the apps, HDR render targe
 anisotropic filtering, Cook-Torrance shading (all 2026-11-16).
 
 1. glTF loading (stage 2 of PBR; stage 1, Cook-Torrance shading, done 2026-11-16)
+   **In progress (paused 2026-11-16).** Done and committed: shading fixes (`31c6ab8`), JSON + glTF document parser with unit and cgltf-oracle tests and the generated asset `assets/gltf/` (`1474eb2`). Next: `GltfSceneLoader` (header written at `include/vulkan-engine/scene/GltfSceneLoader.hpp`, uncommitted; .cpp not started). Its plan:
+   - textures cached by (image, colour space): sRGB for base colour and emissive, UNORM for normal, metallic-roughness and occlusion; warn if `texCoord` is not 0;
+   - one child node per primitive (one MeshRenderer per node); a triangles-only mode, others skipped with a warning; flat normals when NORMAL is absent (de-index); tangents from the file, else `computeTangents`;
+   - reverse winding where det(world) < 0 (mesh cache key: mesh, primitive, flipped);
+   - decompose matrix nodes into TRS and warn if the recomposed matrix differs;
+   - glTF default material for primitives without one (metallic 1, roughness 1);
+   - then: `model_viewer` opens `.gltf`/`.glb` (no reference sphere, framed on scene bounds), a `gltf_scene` render test, break tests (MR or normal as sRGB, transforms ignored, tangent w flipped, V flipped, material index off by one, winding not reversed, back-face flip off), the Khronos sample check by eye (state file, size and licence first), docs and the lesson `lessons/lessons_learned/gltf_loading.md` (part 1 written).
 2. Shadows fitted to the scene
 3. MSAA (the HDR target would need a resolve step)
 4. Later, if wanted: image-based lighting (environment map, split-sum), auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
