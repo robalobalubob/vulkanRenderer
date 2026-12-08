@@ -272,6 +272,44 @@ Document parseDocument(const Value& root, const std::vector<uint8_t>* glbBin, co
         if (v && v->isArray() && v->size() > 0) addWarning(doc, std::string(ignored) + " ignored");
     }
 
+    // ---- KHR_lights_punctual ----------------------------------------------------
+    // Lights live in the root's extensions; nodes refer to them by index.
+    if (const Value* ext = getObject(root, "extensions", "glTF")) {
+        if (const Value* klp = getObject(*ext, "KHR_lights_punctual", "extensions")) {
+            if (const Value* lights = getArray(*klp, "lights", "KHR_lights_punctual")) {
+                for (size_t i = 0; i < lights->size(); ++i) {
+                    const std::string where = "KHR_lights_punctual.lights[" + std::to_string(i) + "]";
+                    const Value& lv = lights->items()[i];
+                    if (!lv.isObject()) fail(where, "must be an object");
+                    Light light;
+                    light.name = getString(lv, "name", where);
+                    const std::string type = getString(lv, "type", where);
+                    if (type == "directional") light.type = Light::Type::Directional;
+                    else if (type == "point") light.type = Light::Type::Point;
+                    else if (type == "spot") light.type = Light::Type::Spot;
+                    else fail(where, type.empty() ? "missing required \"type\"" : "unknown type \"" + type + "\"");
+                    getFloats(lv, "color", where, &light.color.x, 3);
+                    light.intensity = static_cast<float>(getNumber(lv, "intensity", where, 1.0));
+                    if (light.intensity < 0.0f) fail(where, "\"intensity\" must not be negative");
+                    light.range = static_cast<float>(getNumber(lv, "range", where, 0.0));
+                    if (lv.find("range") && light.range <= 0.0f) fail(where, "\"range\" must be positive");
+                    if (light.type == Light::Type::Spot) {
+                        const Value* spot = getObject(lv, "spot", where);
+                        if (!spot) fail(where, "a spot light needs a \"spot\" object");
+                        light.innerConeAngle = static_cast<float>(getNumber(*spot, "innerConeAngle", where + ".spot", 0.0));
+                        light.outerConeAngle = static_cast<float>(getNumber(*spot, "outerConeAngle", where + ".spot", 0.7853981634));
+                        // The spec: 0 <= inner < outer <= pi/2
+                        if (light.innerConeAngle < 0.0f || light.innerConeAngle >= light.outerConeAngle ||
+                            light.outerConeAngle > 1.5707963268f) {
+                            fail(where + ".spot", "cone angles must satisfy 0 <= inner < outer <= pi/2");
+                        }
+                    }
+                    doc.lights.push_back(std::move(light));
+                }
+            }
+        }
+    }
+
     // ---- buffers --------------------------------------------------------------
     const auto buffers = topLevel(root, "buffers");
     for (size_t i = 0; i < buffers.size(); ++i) {
@@ -494,6 +532,12 @@ Document parseDocument(const Value& root, const std::vector<uint8_t>* glbBin, co
         getFloats(nv, "rotation", where, q, 4);
         node.rotation = glm::quat(q[3], q[0], q[1], q[2]);
         getFloats(nv, "scale", where, &node.scale.x, 3);
+        if (const Value* ext = getObject(nv, "extensions", where)) {
+            if (const Value* klp = getObject(*ext, "KHR_lights_punctual", where + ".extensions")) {
+                node.light = checkIndex(requireInt(*klp, "light", where + ".KHR_lights_punctual"), doc.lights.size(),
+                                        where, "KHR_lights_punctual light");
+            }
+        }
         if (nv.find("skin")) addWarning(doc, "skins ignored");
         if (nv.find("camera")) addWarning(doc, "cameras ignored");
         doc.nodes.push_back(std::move(node));

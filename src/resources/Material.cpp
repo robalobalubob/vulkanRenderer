@@ -23,15 +23,11 @@ bool Material::hasAnyTexture() const {
            static_cast<bool>(m_textures.emissive);
 }
 
-void Material::createDescriptorSet(VkDevice device,
-                                   std::shared_ptr<DescriptorPool> pool,
-                                   std::shared_ptr<DescriptorSetLayout> layout,
-                                   const FallbackTextures& fallbacks) {
-    auto result = pool->allocateDescriptorSet(layout);
-    if (!result) {
-        throw std::runtime_error("Failed to allocate descriptor set for material: " + getName());
-    }
-    m_descriptorSet = result.getValue();
+void Material::writeDescriptorSet(VkDevice device,
+                                  VkDescriptorSet descriptorSet,
+                                  std::shared_ptr<DescriptorSetLayout> layout,
+                                  const FallbackTextures& fallbacks) {
+    m_descriptorSet = descriptorSet;
 
     // Resolve each texture slot: use actual texture if present, otherwise appropriate fallback
     auto baseColor         = m_textures.baseColor         ? m_textures.baseColor         : fallbacks.white;

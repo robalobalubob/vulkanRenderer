@@ -110,10 +110,15 @@ public:
         std::shared_ptr<Texture> metallicRoughness; ///< 1x1 default metallic-roughness
     };
 
-    void createDescriptorSet(VkDevice device,
-                             std::shared_ptr<DescriptorPool> pool,
-                             std::shared_ptr<DescriptorSetLayout> layout,
-                             const FallbackTextures& fallbacks);
+    /**
+     * @brief Points an allocated texture-set descriptor at this material's
+     *        textures, with fallbacks for empty slots. Renderer::createMaterialDescriptors
+     *        allocates the set (opening a new pool when one fills) and calls this.
+     */
+    void writeDescriptorSet(VkDevice device,
+                            VkDescriptorSet descriptorSet,
+                            std::shared_ptr<DescriptorSetLayout> layout,
+                            const FallbackTextures& fallbacks);
 
 private:
     MaterialFactors m_factors;

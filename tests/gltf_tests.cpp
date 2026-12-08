@@ -4,6 +4,7 @@
 
 #include "vulkan-engine/resources/GltfDocument.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -160,6 +161,34 @@ int main() {
         auto v = gltf::loadFromMemory(v1, "");
         CHECK(!v);
         if (!v) CHECK(v.getError().message.find("version 1 is not 2") != std::string::npos);
+    }
+
+    // ---- KHR_lights_punctual ----------------------------------------------------
+    {
+        const std::string head = R"({"asset":{"version":"2.0"},"extensions":{"KHR_lights_punctual":{"lights":[)";
+        auto r = load(head + R"({"type":"spot","spot":{}},{"type":"point"}]}},
+                                "nodes":[{"extensions":{"KHR_lights_punctual":{"light":1}}},{}]})");
+        CHECK(r.isSuccess());
+        if (r) {
+            const auto& d = r.getValue();
+            CHECK(d.lights.size() == 2);
+            // Spec defaults: white, intensity 1, unlimited range, cone 0 to pi/4
+            CHECK(d.lights[0].type == gltf::Light::Type::Spot && d.lights[0].intensity == 1.0f &&
+                  d.lights[0].range == 0.0f && d.lights[0].color == glm::vec3(1.0f));
+            CHECK(d.lights[0].innerConeAngle == 0.0f && std::fabs(d.lights[0].outerConeAngle - 0.7853982f) < 1e-6f);
+            CHECK(d.nodes[0].light == 1 && d.nodes[1].light == -1);
+        }
+        BAD(head + R"({"type":"area"}]}}})", "unknown type \"area\"");
+        BAD(head + R"({"color":[1,1,1]}]}}})", "missing required \"type\"");
+        BAD(head + R"({"type":"spot"}]}}})", "needs a \"spot\" object");
+        BAD(head + R"({"type":"spot","spot":{"innerConeAngle":0.5,"outerConeAngle":0.5}}]}}})", "cone angles");
+        BAD(head + R"({"type":"spot","spot":{"outerConeAngle":2.0}}]}}})", "cone angles");
+        BAD(head + R"({"type":"point","range":0}]}}})", "\"range\" must be positive");
+        BAD(head + R"({"type":"point","intensity":-1}]}}})", "must not be negative");
+        BAD(head + R"({"type":"point"}]}},"nodes":[{"extensions":{"KHR_lights_punctual":{"light":1}}}]})",
+            "light index 1 out of range");
+        BAD(head + R"({"type":"point"}]}},"nodes":[{"extensions":{"KHR_lights_punctual":{}}}]})",
+            "missing required \"light\"");
     }
 
     if (g_failures == 0) std::printf("gltf_tests: all checks passed\n");

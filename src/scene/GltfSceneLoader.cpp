@@ -1,5 +1,6 @@
 #include "vulkan-engine/scene/GltfSceneLoader.hpp"
 
+#include "vulkan-engine/components/Light.hpp"
 #include "vulkan-engine/components/MeshRenderer.hpp"
 #include "vulkan-engine/core/Logger.hpp"
 #include "vulkan-engine/math/Transform.hpp"
@@ -7,6 +8,8 @@
 #include "vulkan-engine/resources/GltfDocument.hpp"
 #include "vulkan-engine/resources/Mesh.hpp"
 #include "vulkan-engine/resources/TextureLoader.hpp"
+
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -374,7 +377,39 @@ private:
             }
         }
 
+        if (src.light >= 0) addLight(m_doc.lights[src.light], *node);
+
         for (uint32_t child : src.children) buildNode(child, node, world);
+    }
+
+    void addLight(const gltf::Light& src, SceneNode& node) {
+        auto light = node.addComponent<Light>();
+        light->setColor(src.color);
+
+        // KHR_lights_punctual's reference shading multiplies the BRDF by the
+        // intensity (lux, or candela over distance squared) directly. The
+        // engine folds pi into the light instead, so intensity 1 lights a white
+        // Lambertian surface to 1; dividing by pi gives the same image.
+        light->setIntensity(src.intensity / glm::pi<float>());
+
+        // Range 0 means unlimited. The shader's window needs a radius, and one
+        // this large leaves inverse-square falloff unchanged at any scene scale.
+        light->setRange(src.range > 0.0f ? src.range : 1.0e6f);
+
+        switch (src.type) {
+            case gltf::Light::Type::Directional:
+                light->setType(LightType::Directional);
+                break;
+            case gltf::Light::Type::Spot:
+                light->setType(LightType::Spot);
+                light->setConeAngles(src.innerConeAngle, src.outerConeAngle);
+                break;
+            case gltf::Light::Type::Point:
+                light->setType(LightType::Point);
+                break;
+        }
+        // Both glTF and the engine aim a light down its node's local -Z.
+        ++m_scene.lightCount;
     }
 };
 
@@ -387,6 +422,7 @@ Result<GltfScene> GltfSceneLoader::load(const std::string& path) {
     GltfScene scene;
     scene.warnings = doc.getValue().warnings;
     for (const auto& ext : doc.getValue().extensionsUsed) {
+        if (ext == "KHR_lights_punctual") continue;   // loaded
         // Optional by definition (required ones were rejected), but say so: the file
         // may look different in a viewer that supports it.
         scene.warnings.push_back("optional extension " + ext + " ignored");
@@ -400,8 +436,8 @@ Result<GltfScene> GltfSceneLoader::load(const std::string& path) {
     }
 
     for (const auto& w : scene.warnings) LOG_WARN(GENERAL, "glTF {}: {}", label, w);
-    LOG_INFO(GENERAL, "Loaded glTF {}: {} materials, bounds radius {}", label, scene.materials.size(),
-             scene.boundsRadius);
+    LOG_INFO(GENERAL, "Loaded glTF {}: {} materials, {} lights, bounds radius {}", label, scene.materials.size(),
+             scene.lightCount, scene.boundsRadius);
     return Result<GltfScene>(std::move(scene));
 }
 

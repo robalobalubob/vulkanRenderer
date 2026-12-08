@@ -17,7 +17,8 @@
  *   load() checks every index and every byte range, so later code can trust them.
  * - Images are kept encoded (PNG/JPEG bytes); decoding happens on upload.
  *
- * Supported: core glTF 2.0 with the metallic-roughness material model.
+ * Supported: core glTF 2.0 with the metallic-roughness material model, and
+ * KHR_lights_punctual (directional, point and spot lights).
  * Rejected with a clear error: files that list anything in extensionsRequired,
  * sparse accessors. Ignored (kept for a later stage): animation, skins, morph
  * targets, cameras, sampler settings.
@@ -135,9 +136,22 @@ struct Mesh {
     std::vector<Primitive> primitives;
 };
 
+/// A KHR_lights_punctual light. It shines down its node's local -Z axis.
+struct Light {
+    enum class Type { Directional, Point, Spot };
+    std::string name;
+    Type type = Type::Point;
+    glm::vec3 color{1.0f};
+    float intensity = 1.0f;       ///< Directional: lux (lm/m^2). Point and spot: candela (lm/sr)
+    float range = 0.0f;           ///< 0: unlimited (pure inverse-square falloff)
+    float innerConeAngle = 0.0f;  ///< Spot only, radians from the axis
+    float outerConeAngle = 0.7853981634f;   ///< Spot only, radians; the spec's default is pi/4
+};
+
 struct Node {
     std::string name;
     int32_t mesh = -1;
+    int32_t light = -1;           ///< Index into Document::lights, -1 if none
     std::vector<uint32_t> children;
     // A node has either a matrix or TRS; TRS defaults are the identity.
     bool hasMatrix = false;
@@ -166,6 +180,7 @@ struct Document {
     std::vector<Mesh> meshes;
     std::vector<Node> nodes;
     std::vector<Scene> scenes;
+    std::vector<Light> lights;                ///< KHR_lights_punctual
     int32_t scene = -1;                       ///< Default scene, -1 if unspecified
     std::vector<std::string> extensionsUsed;  ///< Optional extensions; ignored
     std::vector<std::string> warnings;        ///< Things skipped while loading

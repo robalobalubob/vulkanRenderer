@@ -313,6 +313,14 @@ namespace vkeng {
         std::shared_ptr<DescriptorSetLayout> m_textureSetLayout; ///< Layout for per-material textures (set 1)
         std::shared_ptr<DescriptorSetLayout> m_shadowSetLayout;  ///< Layout for the shadow map (set 2)
         std::shared_ptr<DescriptorPool> m_materialDescriptorPool; ///< Pool for material, fallback and shadow sets
+        std::vector<std::shared_ptr<DescriptorPool>> m_retiredMaterialDescriptorPools; ///< Full pools whose sets are still in use
+        static constexpr uint32_t MATERIAL_SETS_PER_POOL = 64;   ///< Size of each pool after the first
+        uint32_t m_materialPoolCapacity = 32;                    ///< Sets the current pool was created for
+        uint32_t m_materialPoolSetsUsed = 0;                     ///< Sets allocated from the current pool
+
+        /// Allocates a set from the material pool, opening a new pool when it is full.
+        VkDescriptorSet allocateFromMaterialPool(const std::shared_ptr<DescriptorSetLayout>& layout,
+                                                 const std::string& what);
 
         // ============================================================================
         // Material buffer
