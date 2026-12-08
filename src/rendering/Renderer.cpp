@@ -26,6 +26,8 @@
 #include <stdexcept>
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 
 namespace vkeng {
 
@@ -326,12 +328,6 @@ void Renderer::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t image
     m_collectedLights.clear();
     collectLights(rootNode, m_collectedLights);
 
-    // Compute light-space matrix from first directional light
-    m_lightSpaceMatrix = computeLightSpaceMatrix(rootNode);
-
-    // Use m_currentFrame (not imageIndex) for per-frame resources.
-    updateGlobalUbo(m_currentFrame, camera);
-
     // Extract frustum planes once per frame for culling during scene traversal
     m_frustum = camera.getFrustum();
     m_drawnCount = 0;
@@ -344,8 +340,16 @@ void Renderer::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t image
     m_transparentDrawCalls.clear();
     m_frameMaterials.clear();
     m_materialIndices.clear();
+    m_shadowEntries.clear();
     internMaterial(nullptr);
     collectDrawCalls(rootNode, camera.getPosition());
+
+    // The shadow map is fitted to the geometry the walk above found, so this
+    // must follow it, and the UBO that carries the matrix must follow this.
+    m_lightSpaceMatrix = computeLightSpaceMatrix(rootNode, camera);
+
+    // Use m_currentFrame (not imageIndex) for per-frame resources.
+    updateGlobalUbo(m_currentFrame, camera);
 
     // Upload before recording: the GPU reads this buffer during the draws below
     uploadMaterials(m_currentFrame);
@@ -503,6 +507,20 @@ void Renderer::collectDrawCalls(const SceneNode& node, const glm::vec3& cameraPo
         auto mesh = meshRenderer->getMesh();
         if (mesh) {
             const glm::mat4& worldMatrix = node.getWorldMatrix();
+
+            // Every mesh goes to the shadow fit, seen by the camera or not: an
+            // off-screen caster can still throw a shadow into view. Only solid
+            // surfaces cast. The shadow pass rasterizes triangles filled, so a
+            // line or point mesh would be misread as triangles, and a wireframe
+            // sphere would cast the shadow of a solid one. Transparent surfaces
+            // cast none (a known gap) but still receive, so they count for the fit.
+            {
+                auto material = meshRenderer->getMaterial();
+                const bool blended = material && material->getAlphaMode() == AlphaMode::Blend;
+                const bool wireframe = meshRenderer->isWireframe() && m_device.supportsNonSolidFill();
+                m_shadowEntries.push_back({mesh, worldMatrix,
+                                           mesh->isSurface() && !blended && !wireframe});
+            }
 
             // Frustum culling: test bounding sphere against camera frustum
             if (m_cullingEnabled) {
@@ -979,7 +997,30 @@ void Renderer::recreateSwapChain(Camera& camera) {
 // Shadow Mapping
 // ============================================================================
 
-glm::mat4 Renderer::computeLightSpaceMatrix(const SceneNode& root) const {
+namespace {
+
+/** @brief An axis-aligned box grown one point at a time. */
+struct Box3 {
+    glm::vec3 lo{std::numeric_limits<float>::max()};
+    glm::vec3 hi{std::numeric_limits<float>::lowest()};
+
+    void add(const glm::vec3& p) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+    bool empty() const { return lo.x > hi.x; }
+};
+
+/** @brief Adds the eight corners of a mesh's local bounds, carried into another space. */
+void addTransformedBounds(Box3& box, const glm::mat4& toSpace, const Mesh& mesh) {
+    const glm::vec3& a = mesh.getBoundsMin();
+    const glm::vec3& b = mesh.getBoundsMax();
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 corner((i & 1) ? b.x : a.x, (i & 2) ? b.y : a.y, (i & 4) ? b.z : a.z);
+        box.add(glm::vec3(toSpace * glm::vec4(corner, 1.0f)));
+    }
+}
+
+} // namespace
+
+glm::mat4 Renderer::computeLightSpaceMatrix(const SceneNode& root, const Camera& camera) const {
     // Find the first directional light in the scene
     glm::vec3 lightDir(0.0f, -1.0f, 0.0f); // Default: straight down
     bool found = false;
@@ -999,29 +1040,99 @@ glm::mat4 Renderer::computeLightSpaceMatrix(const SceneNode& root) const {
     };
     findDirLight(root);
 
-    // Orthographic projection from light direction
-    // Scene-fitting: use a fixed bounding box for now (covers typical scenes)
-    constexpr float orthoSize = 20.0f;
-    constexpr float nearPlane = -30.0f;
-    constexpr float farPlane  =  30.0f;
+    // Light view: a rotation only, looking along the light. Its position does
+    // not matter for an orthographic projection, and leaving it at the origin
+    // keeps the texel grid fixed in the world while the camera moves (see the
+    // snapping below). Pick an up vector the light is not parallel to.
+    const glm::vec3 up = std::abs(lightDir.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f)
+                                                      : glm::vec3(0.0f, 1.0f, 0.0f);
+    const glm::mat4 lightView = glm::lookAt(glm::vec3(0.0f), lightDir, up);
 
-    glm::mat4 lightView = glm::lookAt(
-        -lightDir * 15.0f,   // Eye: offset along opposite of light direction
-        glm::vec3(0.0f),     // Center: scene origin
-        glm::vec3(0.0f, 1.0f, 0.0f)
-    );
-
-    // Handle degenerate case: light pointing straight down/up
-    if (std::abs(glm::dot(lightDir, glm::vec3(0.0f, 1.0f, 0.0f))) > 0.99f) {
-        lightView = glm::lookAt(
-            -lightDir * 15.0f,
-            glm::vec3(0.0f),
-            glm::vec3(0.0f, 0.0f, 1.0f)
-        );
+    // Bounds in light space. View space looks down -Z, so a larger z is closer
+    // to the light.
+    Box3 casters;   // what can throw a shadow
+    Box3 scene;     // everything that can receive one
+    for (const auto& entry : m_shadowEntries) {
+        const glm::mat4 toLight = lightView * entry.modelMatrix;
+        addTransformedBounds(scene, toLight, *entry.mesh);
+        if (entry.castsShadow) addTransformedBounds(casters, toLight, *entry.mesh);
     }
 
-    glm::mat4 lightProj = glm::ortho(-orthoSize, orthoSize, -orthoSize, orthoSize, nearPlane, farPlane);
+    if (casters.empty()) {
+        // Nothing casts, so the map stays clear and every lookup reads "lit".
+        // Any valid matrix will do.
+        return glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 1.0f) * lightView;
+    }
 
+    // The part of the camera's view that shadows are drawn for: the frustum,
+    // cut off at the shadow distance. Unprojecting the NDC cube's corners gives
+    // the near and far planes (glm here uses the -1..1 depth convention).
+    const glm::mat4 invViewProj = glm::inverse(camera.getProjectionMatrix() * camera.getViewMatrix());
+    const glm::vec3 camPos = camera.getPosition();
+    const glm::vec3 camForward = glm::normalize(-glm::vec3(glm::inverse(camera.getViewMatrix())[2]));
+    Box3 view;
+    for (int i = 0; i < 4; ++i) {
+        const float x = (i & 1) ? 1.0f : -1.0f;
+        const float y = (i & 2) ? 1.0f : -1.0f;
+        auto unproject = [&](float z) {
+            const glm::vec4 p = invViewProj * glm::vec4(x, y, z, 1.0f);
+            return glm::vec3(p) / p.w;
+        };
+        const glm::vec3 nearPt = unproject(-1.0f);
+        glm::vec3 farPt = unproject(1.0f);
+
+        // Distance along the view axis grows linearly along each frustum edge,
+        // so cutting the edge at the shadow distance is a single lerp.
+        if (m_shadowDistance > 0.0f) {
+            const float nearDist = glm::dot(nearPt - camPos, camForward);
+            const float farDist = glm::dot(farPt - camPos, camForward);
+            if (farDist > m_shadowDistance && farDist > nearDist) {
+                const float t = (m_shadowDistance - nearDist) / (farDist - nearDist);
+                farPt = glm::mix(nearPt, farPt, glm::clamp(t, 0.0f, 1.0f));
+            }
+        }
+        view.add(glm::vec3(lightView * glm::vec4(nearPt, 1.0f)));
+        view.add(glm::vec3(lightView * glm::vec4(farPt, 1.0f)));
+    }
+
+    // Across the light (x, y): only where the view and the geometry overlap
+    // can a shadow be seen. If they do not overlap the camera sees no geometry,
+    // so the fit falls back to the whole scene and the result goes unused.
+    glm::vec2 lo = glm::max(glm::vec2(view.lo), glm::vec2(scene.lo));
+    glm::vec2 hi = glm::min(glm::vec2(view.hi), glm::vec2(scene.hi));
+    if (lo.x >= hi.x || lo.y >= hi.y) {
+        lo = glm::vec2(scene.lo);
+        hi = glm::vec2(scene.hi);
+    }
+
+    // Along the light (z): from the caster nearest the light, which may be
+    // outside the view, to the farthest receiver the view can see.
+    // A caster beyond that receiver is cut by the far plane, which is fine: it
+    // could only shadow things the camera cannot see.
+    const float zNear = casters.hi.z;
+    const float zFar = std::min(std::max(scene.lo.z, view.lo.z), zNear - 1e-3f);
+    const float depthMargin = 0.01f * (zNear - zFar) + 0.01f;
+
+    // Stabilize. As the camera moves, a box fitted exactly would change size
+    // and slide by fractions of a texel every frame, so shadow edges would
+    // shimmer. Two fixes: the side length only takes values on a fixed ladder
+    // (four steps per doubling, so at most 19% of the map goes unused), and the
+    // box's corner snaps to whole texels. Then the texels stay put in the
+    // world until the size steps, which happens rarely.
+    const float mapSize = static_cast<float>(ShadowPass::SHADOW_MAP_SIZE);
+    float side = std::max(hi.x - lo.x, hi.y - lo.y);
+    side *= mapSize / (mapSize - 4.0f);   // two texels of border each side for the 3x3 PCF
+    side = std::max(side, 1e-3f);
+    side = std::exp2(std::ceil(std::log2(side) * 4.0f) / 4.0f);
+    const float texel = side / mapSize;
+    const glm::vec2 center = 0.5f * (lo + hi);
+    const glm::vec2 corner = glm::floor((center - 0.5f * side) / texel) * texel;
+
+    // orthoRH_ZO maps depth to 0..1, Vulkan's range, which is what the shader
+    // compares against. near and far are distances along -Z.
+    const glm::mat4 lightProj = glm::orthoRH_ZO(corner.x, corner.x + side,
+                                                corner.y, corner.y + side,
+                                                -zNear - depthMargin, -zFar + depthMargin);
     return lightProj * lightView;
 }
 
@@ -1068,24 +1179,20 @@ void Renderer::recordShadowPass(VkCommandBuffer commandBuffer, VkDescriptorSet u
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
         layout, 0, 1, &uboDescriptorSet, 0, nullptr);
 
-    // Issue opaque draw calls only (transparent objects don't cast shadows).
-    // The shadow pipeline is triangle-list; feeding it a line or point index
-    // buffer would reinterpret those indices as triangles, so skip anything
-    // that isn't a surface. Lines and points cast no shadow.
-    //
-    // Wireframe draws are skipped for a different reason: the shadow pass
-    // rasterizes solid, so a see-through wireframe sphere would cast the shadow
-    // of a solid one. Matching what the viewer sees matters more here than
-    // shadowing the individual edges.
-    for (const auto& dc : m_opaqueDrawCalls) {
-        if (!dc.mesh->isSurface() || dc.polygonMode != PolygonMode::Fill) continue;
+    // Draw every caster, including ones the camera culled: a caster outside the
+    // view can shadow something inside it. collectDrawCalls decides which
+    // meshes cast (solid, filled, not transparent) and says why.
+    for (const auto& entry : m_shadowEntries) {
+        if (!entry.castsShadow) continue;
 
+        MeshPushConstants pc{};
+        pc.modelMatrix = entry.modelMatrix;  // shadow.vert reads only the matrix
         vkCmdPushConstants(commandBuffer, layout,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-            0, sizeof(MeshPushConstants), &dc.pushConstants);
+            0, sizeof(MeshPushConstants), &pc);
 
-        dc.mesh->bind(commandBuffer);
-        vkCmdDrawIndexed(commandBuffer, dc.mesh->getIndexCount(), 1, 0, 0, 0);
+        entry.mesh->bind(commandBuffer);
+        vkCmdDrawIndexed(commandBuffer, entry.mesh->getIndexCount(), 1, 0, 0, 0);
     }
 
     vkCmdEndRenderPass(commandBuffer);

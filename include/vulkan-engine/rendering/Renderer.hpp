@@ -137,6 +137,19 @@ namespace vkeng {
         /** @brief Get the background clear color. */
         const glm::vec3& getClearColor() const { return m_clearColor; }
 
+        /**
+         * @brief Limit how far from the camera the shadow map reaches.
+         *
+         * The shadow map is fitted each frame to the part of the camera's view
+         * that holds geometry. In a large scene, a shorter distance spends the
+         * map's texels on nearby surfaces, at the cost of no shadows past it.
+         * @param distance World units from the camera; 0 (the default) means the
+         *        camera's far plane.
+         */
+        void setShadowDistance(float distance) { m_shadowDistance = std::max(distance, 0.0f); }
+        /** @brief Get the shadow distance; 0 means the camera's far plane. */
+        float getShadowDistance() const { return m_shadowDistance; }
+
         /** @brief Exposure multiplier applied before tone mapping (1.0 = unchanged). */
         void setExposure(float exposure) { m_postProcess->setExposure(exposure); }
         float getExposure() const { return m_postProcess->getExposure(); }
@@ -396,9 +409,23 @@ namespace vkeng {
         VkDescriptorSet m_shadowDescriptorSet = VK_NULL_HANDLE; ///< Shadow map descriptor set (set 2)
         PipelineConfig m_shadowConfig{};                    ///< Pipeline config for shadow depth pass
         glm::mat4 m_lightSpaceMatrix{1.f};                 ///< Cached light-space VP matrix
+        float m_shadowDistance = 0.0f;                     ///< 0 = camera far plane
+
+        /**
+         * @brief A surface considered for the shadow map, whether or not the camera sees it.
+         *
+         * Collected for every surface mesh during the scene walk, before camera
+         * culling: a caster outside the view can still shade something inside it.
+         */
+        struct ShadowEntry {
+            std::shared_ptr<Mesh> mesh;
+            glm::mat4 modelMatrix;
+            bool castsShadow;   ///< Opaque or alpha-mask and solid; others only receive
+        };
+        std::vector<ShadowEntry> m_shadowEntries;
 
         void recordShadowPass(VkCommandBuffer commandBuffer, VkDescriptorSet uboDescriptorSet);
-        glm::mat4 computeLightSpaceMatrix(const SceneNode& root) const;
+        glm::mat4 computeLightSpaceMatrix(const SceneNode& root, const Camera& camera) const;
 
         std::vector<GpuLight> m_collectedLights;  ///< Lights gathered from scene graph each frame
 
