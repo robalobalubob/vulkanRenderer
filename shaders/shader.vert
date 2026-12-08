@@ -40,7 +40,6 @@ layout(location = 2) out vec3 fragWorldNormal;
 layout(location = 3) out vec2 fragTexCoord;
 layout(location = 4) out vec3 fragWorldTangent;
 layout(location = 5) out vec3 fragWorldBitangent;
-layout(location = 6) out vec4 fragLightSpacePos;
 
 void main() {
     vec4 worldPosition = pushConstants.modelMatrix * vec4(inPosition, 1.0);
@@ -65,8 +64,6 @@ void main() {
     vec3 B = cross(N, T) * inTangent.w;
     fragWorldTangent = T;
     fragWorldBitangent = B;
-
-    fragLightSpacePos = ubo.lightSpaceMatrix * worldPosition;
 
     gl_Position = ubo.proj * ubo.view * worldPosition;
 

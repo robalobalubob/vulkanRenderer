@@ -58,7 +58,6 @@ layout(location = 2) in vec3 fragWorldNormal;
 layout(location = 3) in vec2 fragTexCoord;
 layout(location = 4) in vec3 fragWorldTangent;
 layout(location = 5) in vec3 fragWorldBitangent;
-layout(location = 6) in vec4 fragLightSpacePos;
 
 layout(location = 0) out vec4 outColor;
 
@@ -66,14 +65,34 @@ layout(location = 0) out vec4 outColor;
 // (ACES) happens later in composite.frag, and the sRGB swapchain applies gamma
 // encoding on write, so nothing here may tone-map or gamma-correct.
 
-float calculateShadow(vec4 lightSpacePos, vec3 normal, vec3 lightDir) {
+float calculateShadow(vec3 worldPos, vec3 geomNormal, vec3 lightDir) {
     // debugView.y: 1.0 = shadows enabled
     if (ubo.debugView.y < 0.5) return 1.0;
 
-    // Perspective divide
+    // The shadow map is refitted to the scene every frame, so its texel size
+    // and depth range change with the scene. Both biases below are therefore
+    // set in shadow texels, measured from the matrix, not as fixed numbers.
+    // The light projection is orthographic: row 0 scales world units to NDC x
+    // (2 / box width), and row 2 scales them to depth (1 / depth range).
+    mat4 M = ubo.lightSpaceMatrix;
+    float texelWorld = 2.0 / (length(vec3(M[0][0], M[1][0], M[2][0])) *
+                              float(textureSize(texShadowMap, 0).x));
+    float depthPerWorld = length(vec3(M[0][2], M[1][2], M[2][2]));
+
+    // Normal offset: look the shadow up from a point pushed off the surface,
+    // further where the light grazes it. A texel covers a patch of surface
+    // whose depth varies across it by up to texel * tan(angle), and pushing
+    // along the normal clears that, where a pure depth bias would have to be
+    // large enough to detach shadows from their casters.
+    float cosTheta = clamp(dot(geomNormal, lightDir), 0.0, 1.0);
+    float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
+    vec3 offsetPos = worldPos + geomNormal * texelWorld * (0.5 + 1.5 * sinTheta);
+    vec4 lightSpacePos = M * vec4(offsetPos, 1.0);
+
+    // Orthographic, so w is 1; divide anyway in case that ever changes
     vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
 
-    // Transform from [-1,1] to [0,1] UV space
+    // Transform from [-1,1] to [0,1] UV space (depth is already 0..1)
     projCoords.xy = projCoords.xy * 0.5 + 0.5;
 
     // Fragments outside the shadow map are lit (border color = white handles this,
@@ -84,9 +103,8 @@ float calculateShadow(vec4 lightSpacePos, vec3 normal, vec3 lightDir) {
         return 1.0;
     }
 
-    // Slope-scaled bias to reduce shadow acne
-    float bias = max(0.005 * (1.0 - dot(normal, lightDir)), 0.001);
-    float biasedDepth = projCoords.z - bias;
+    // A small constant depth bias on top, one texel's worth
+    float biasedDepth = projCoords.z - depthPerWorld * texelWorld;
 
     // 3x3 PCF (percentage-closer filtering) for softer shadow edges
     float shadow = 0.0;
@@ -209,7 +227,7 @@ void main() {
 
             // Apply shadow mapping to the first directional light
             if (!shadowApplied) {
-                shadowFactor = calculateShadow(fragLightSpacePos, normal, L);
+                shadowFactor = calculateShadow(fragWorldPosition, normalize(fragWorldNormal), L);
                 shadowApplied = true;
             }
         } else {

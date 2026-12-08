@@ -23,11 +23,13 @@ build\Debug\test_scene.exe
 
 ## Testing
 
-`ctest --test-dir build -C Debug --output-on-failure` (`ctest.exe` sits beside `cmake.exe`). Each test renders a scene through `rd_viewer` or `model_viewer`, compares it with `tests/golden/`, and fails on any validation message or error. Run it before and after rendering changes. Set `VKENG_UPDATE_GOLDENS=1` to replace the images after an intended visual change, and review them. The tests do not cover resizing or `test_scene` (its animation depends on frame timing), so after changing swapchain or lifecycle code, also resize, minimize and close each app and check its log for `Validation:`.
+`ctest --test-dir build -C Debug --output-on-failure` (`ctest.exe` sits beside `cmake.exe`). The tests also run in a Linux container without a GPU, on Mesa's lavapipe (`mesa-vulkan-drivers`, `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`, under `xvfb-run -a`): filled geometry matched the Windows goldens exactly, wireframe lines did not (`coverage`, `neutron_*`), so compare such scenes against a lavapipe render of the base commit, and make the goldens on Windows. Each test renders a scene through `rd_viewer` or `model_viewer`, compares it with `tests/golden/`, and fails on any validation message or error. Run it before and after rendering changes. Set `VKENG_UPDATE_GOLDENS=1` to replace the images after an intended visual change, and review them. The tests do not cover resizing or `test_scene` (its animation depends on frame timing), so after changing swapchain or lifecycle code, also resize, minimize and close each app and check its log for `Validation:`.
 
 ## Status (verified 2026-11-16, Debug and Release)
 
 Build passing with no warnings on Windows (MSVC Debug and Release, default warning level); all three apps run with zero validation messages, including through resize, minimize and close.
+
+Added 2026-12-08: **shadow map fitted to the scene** (`Renderer::computeLightSpaceMatrix`), replacing the fixed 20-unit box at the origin. Each frame, across the light it covers where the camera's view (cut at `setShadowDistance`, default the far plane) overlaps the scene's bounds; along the light it runs from the caster nearest the light to the farthest visible receiver. The box's side steps on a fixed ladder (4 steps per doubling) and its corner snaps to whole texels, so shadows don't shimmer as the camera moves. The projection is now `orthoRH_ZO`: the old `glm::ortho` mapped depth to -1..1 and Vulkan clipped the near half. Casters are collected before camera culling (`m_shadowEntries`), so off-screen objects still cast into view; before, culled objects cast nothing. Because the map's texel size and depth range now vary per scene, `shader.frag`'s bias is in shadow texels measured from the matrix: a normal offset (0.5 to 2 texels, more at grazing light) plus one texel of depth; the fixed 0.005 depth bias would have been wrong at every scale. The vertex shader no longer outputs `fragLightSpacePos`. New render test `assets/rd/shadows.rd` (casters out to 40 units). Before/after: `docs/screenshots/shadow_fit_before_after.png`. Verified so far only on lavapipe in Linux (no validation messages); the Windows goldens still need regenerating for the five tests it changes.
 
 Added 2026-11-16: **transparency render test** (`assets/rd/transparency.rd`, the only scene using `Opacity`). Three groups: three overlapping spheres for back-to-front sort order, glass half over a bright highlight for HDR blending, an opaque cube in front of a transparent one for the depth test. Verified that the test has teeth: reversing the transparent sort comparator fails only this test (3.3% of pixels).
 
@@ -122,7 +124,7 @@ Fixed 2026-07-19 (committed since): `Logger::log()` null source-location crash â
 | Transparent objects cast no shadows (the shadow pass draws opaque draws only); sorting is per object origin, so intersecting or two-sided transparent shapes can blend in the wrong order | Low |
 | Bloom has no mask: a light background glows over dark object edges; debug views (normals, unlit) also go through bloom and ACES | Low |
 | No mipmaps, anisotropic filtering or MSAA | Medium |
-| Shadows: first directional light only, fixed 20-unit box at the origin (`Renderer::computeLightSpaceMatrix`) | Medium |
+| Shadows: first directional light only, one map (no cascades), so a large scene seen from close up gets coarse shadows unless `setShadowDistance` is set | Medium |
 | Instanced rendering plumbed but `CommandBuffer` always draws 1 instance | Medium |
 | `EventSystem` and the fixed-timestep loop have no users now the stubs are gone | Low |
 | Frustum culling per-mesh only, no hierarchical subtree rejection | Low |
@@ -132,13 +134,13 @@ Fixed 2026-07-19 (committed since): `Logger::log()` null source-location crash â
 ## Roadmap (priority order â€” rescoped to a renderer 2026-10-31)
 
 Done: Windows smoke test, shadow sampling, RD scene support to full geometry-spec coverage, stub removal,
-render regression tests, rendering setup moved out of the apps, HDR render target and bloom (2026-11-16).
+render regression tests, rendering setup moved out of the apps, HDR render target and bloom (2026-11-16),
+shadows fitted to the scene (2026-12-08).
 
 1. Mipmaps and anisotropic filtering (`samplerAnisotropy` is not enabled; mipmaps must come first to matter)
 2. Cook-Torrance PBR with glTF loading
-3. Shadows fitted to the scene
-4. MSAA (the HDR target would need a resolve step)
-5. Later, if wanted: auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
+3. MSAA (the HDR target would need a resolve step)
+4. Later, if wanted: cascaded shadow maps, auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
    instancing wiring, hierarchical culling
 
 ### Educational projects (added 2026-11-10)
