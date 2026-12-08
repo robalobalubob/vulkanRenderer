@@ -188,9 +188,10 @@ namespace vkeng {
         uint32_t width, uint32_t height,
         VkFormat format,
         VkImageUsageFlags usage,
-        bool hostVisible) {
+        bool hostVisible,
+        uint32_t mipLevels) {
         
-        auto image = Image::create(m_device, m_allocator, width, height, format, usage, hostVisible);
+        auto image = Image::create(m_device, m_allocator, width, height, format, usage, hostVisible, mipLevels);
         
         if (image) {
             // A rough estimate for image size, as actual size depends on format and tiling.

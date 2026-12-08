@@ -29,6 +29,8 @@ build\Debug\test_scene.exe
 
 Build passing with no warnings on Windows (MSVC Debug and Release, default warning level); all three apps run with zero validation messages, including through resize, minimize and close.
 
+Added 2026-12-08: **mipmaps and anisotropic filtering.** `TextureLoader` allocates a full mip chain and builds it in the upload's own submit by blitting each level from the one above with linear filtering (an sRGB blit filters in linear light); it falls back to one level if the format lacks linear-blit support. The `Texture` sampler's `maxLod` covers the image's levels, and `Texture` takes a `maxAnisotropy` (loader asks for `min(16, device limit)`). `VulkanDevice` enables `samplerAnisotropy` when offered and reports the limit through `getMaxSamplerAnisotropy()` (1.0 when off). `MemoryManager::executeTransfer` is now public for uploads like this. The 1x1 fallback textures are unchanged, and no golden scene uses a texture, so only `test_scene` looks different. Checked in Linux on lavapipe: render-test outputs byte-identical to master; `test_scene` clean under core and synchronization validation, and a deliberately broken mip barrier was caught. Not yet run on Windows.
+
 Added 2026-11-16: **transparency render test** (`assets/rd/transparency.rd`, the only scene using `Opacity`). Three groups: three overlapping spheres for back-to-front sort order, glass half over a bright highlight for HDR blending, an opaque cube in front of a transparent one for the depth test. Verified that the test has teeth: reversing the transparent sort comparator fails only this test (3.3% of pixels).
 
 Added 2026-11-16: **HDR target, bloom and a composite pass** (`rendering/PostProcess`). The scene renders into an `R16G16B16A16_SFLOAT` image; `PostProcess` runs a downsample/upsample bloom chain (Jimenez 2014: 13-tap down with a Karis average on the first step, tent-filter up with additive blending) and a composite that divides the bloom by its level count (each up pass adds, so level 0 holds one copy per level; without this, flat areas brightened ~25%), mixes it in at strength 0.15, applies exposure and ACES, and writes the swapchain. `shader.frag` no longer tone-maps. The clear colour is inverse-tone-mapped (`PostProcess::inverseTonemap`) so backgrounds stay as authored; if the ACES constants change, change both copies. Fullscreen passes draw a vertex-less triangle with their own pipelines, not `Pipeline`, which assumes mesh vertex input. With bloom at 0 the renders matched the old goldens within 1/255; the goldens were then regenerated with bloom on. All three apps verified through resize (down to 120x51), minimize and close with no validation messages. Before/after: `docs/screenshots/bloom_before_after.png` (superquadrics; left without bloom).
@@ -121,7 +123,7 @@ Fixed 2026-07-19 (committed since): `Logger::log()` null source-location crash â
 | Post-processing is bloom + tone mapping only: no auto-exposure or screen-space effects | Low |
 | Transparent objects cast no shadows (the shadow pass draws opaque draws only); sorting is per object origin, so intersecting or two-sided transparent shapes can blend in the wrong order | Low |
 | Bloom has no mask: a light background glows over dark object edges; debug views (normals, unlit) also go through bloom and ACES | Low |
-| No mipmaps, anisotropic filtering or MSAA | Medium |
+| No MSAA | Medium |
 | Shadows: first directional light only, fixed 20-unit box at the origin (`Renderer::computeLightSpaceMatrix`) | Medium |
 | Instanced rendering plumbed but `CommandBuffer` always draws 1 instance | Medium |
 | `EventSystem` and the fixed-timestep loop have no users now the stubs are gone | Low |
@@ -132,13 +134,13 @@ Fixed 2026-07-19 (committed since): `Logger::log()` null source-location crash â
 ## Roadmap (priority order â€” rescoped to a renderer 2026-10-31)
 
 Done: Windows smoke test, shadow sampling, RD scene support to full geometry-spec coverage, stub removal,
-render regression tests, rendering setup moved out of the apps, HDR render target and bloom (2026-11-16).
+render regression tests, rendering setup moved out of the apps, HDR render target and bloom (2026-11-16),
+mipmaps and anisotropic filtering (2026-12-08).
 
-1. Mipmaps and anisotropic filtering (`samplerAnisotropy` is not enabled; mipmaps must come first to matter)
-2. Cook-Torrance PBR with glTF loading
-3. Shadows fitted to the scene
-4. MSAA (the HDR target would need a resolve step)
-5. Later, if wanted: auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
+1. Cook-Torrance PBR with glTF loading
+2. Shadows fitted to the scene
+3. MSAA (the HDR target would need a resolve step)
+4. Later, if wanted: auto-exposure (luminance histogram), skybox, RD texture mapping (`Map*` family + PPM loader), Catmull-Clark subdivision,
    instancing wiring, hierarchical culling
 
 ### Educational projects (added 2026-11-10)

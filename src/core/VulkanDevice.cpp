@@ -145,10 +145,21 @@ namespace vkeng {
         wideLines_        = supported.wideLines == VK_TRUE;
         largePoints_      = supported.largePoints == VK_TRUE;
 
+        // Anisotropic filtering: the feature gates the sampler flag, and the
+        // limit caps how many samples one lookup may take.
+        if (supported.samplerAnisotropy == VK_TRUE) {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(physicalDevice_, &properties);
+            maxSamplerAnisotropy_ = properties.limits.maxSamplerAnisotropy;
+        } else {
+            maxSamplerAnisotropy_ = 1.0f;
+        }
+
         VkPhysicalDeviceFeatures deviceFeatures{};
         deviceFeatures.fillModeNonSolid = fillModeNonSolid_ ? VK_TRUE : VK_FALSE;
         deviceFeatures.wideLines        = wideLines_ ? VK_TRUE : VK_FALSE;
         deviceFeatures.largePoints      = largePoints_ ? VK_TRUE : VK_FALSE;
+        deviceFeatures.samplerAnisotropy = supported.samplerAnisotropy;
 
         VkDeviceCreateInfo createInfo{};
         createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

@@ -104,6 +104,12 @@ namespace vkeng {
         /** @brief Whether a point size other than 1.0 may be written by a shader. */
         bool supportsLargePoints() const { return largePoints_; }
 
+        /**
+         * @brief Largest anisotropy a sampler may request, or 1.0 when the
+         * samplerAnisotropy feature is unavailable (anisotropic filtering off).
+         */
+        float getMaxSamplerAnisotropy() const { return maxSamplerAnisotropy_; }
+
         private:
         // ============================================================================
         // Internal Device Setup Methods
@@ -134,6 +140,7 @@ namespace vkeng {
         bool fillModeNonSolid_{false};                    ///< Wireframe / point polygon modes
         bool wideLines_{false};                           ///< lineWidth != 1.0
         bool largePoints_{false};                         ///< gl_PointSize != 1.0
+        float maxSamplerAnisotropy_{1.0f};                ///< 1.0 unless samplerAnisotropy is enabled
 
         // Future expansion: Add support for compute queues, transfer queues, etc.
     };

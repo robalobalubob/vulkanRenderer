@@ -17,7 +17,12 @@ namespace vkeng {
  */
 class Texture : public Resource {
 public:
-    Texture(const std::string& name, VkDevice device, std::shared_ptr<Image> image);
+    /**
+     * @param maxAnisotropy Samples per lookup for anisotropic filtering; 1.0
+     *        turns it off. Must not exceed VulkanDevice::getMaxSamplerAnisotropy().
+     */
+    Texture(const std::string& name, VkDevice device, std::shared_ptr<Image> image,
+            float maxAnisotropy = 1.0f);
     ~Texture();
 
     // Textures are resources, disable copying
@@ -32,7 +37,7 @@ private:
     /**
      * @brief Creates a VkSampler for this texture.
      */
-    void createTextureSampler();
+    void createTextureSampler(float maxAnisotropy);
 
     VkDevice m_device; ///< Logical device for resource cleanup.
     std::shared_ptr<Image> m_image; ///< The underlying GPU image data.

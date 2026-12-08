@@ -382,7 +382,7 @@ visual change, set `VKENG_UPDATE_GOLDENS=1` while running `ctest` to replace the
 - **Lighting model**: Blinn-Phong adjusted by metallic and roughness, not a physically based BRDF.
 - **Model formats**: OBJ only; there is no glTF loader.
 - **Post-processing**: bloom and tone mapping only; no auto-exposure, and no screen-space effects (SSAO, SSR) yet. Bloom has no mask, so a light background glows over the edges of dark objects in front of it, and the debug views (normals, unlit) also pass through bloom and ACES.
-- **Texture filtering and antialiasing**: no mipmaps, anisotropic filtering or MSAA.
+- **Antialiasing**: no MSAA. Textures loaded through `TextureLoader` get a full mip chain and up to 16x anisotropic filtering.
 - **Shadow coverage**: the first directional light only, over a fixed 20-unit box around the world origin.
 - **Instanced rendering**: `CommandBuffer` accepts an instance count but always draws with 1.
 - **Hierarchical frustum culling**: culling is per-mesh only; subtrees are not rejected early.

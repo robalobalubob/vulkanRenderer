@@ -315,14 +315,17 @@ namespace vkeng {
     Result<std::shared_ptr<Image>> Image::create(VkDevice device, VmaAllocator allocator,
                                         uint32_t width, uint32_t height,
                                         VkFormat format, VkImageUsageFlags usage,
-                                        bool hostVisible) {
+                                        bool hostVisible, uint32_t mipLevels) {
+        if (mipLevels == 0) {
+            mipLevels = 1;
+        }
         
         VkImageCreateInfo imageInfo = {};
         imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         imageInfo.imageType = VK_IMAGE_TYPE_2D;
         imageInfo.format = format;
         imageInfo.extent = { width, height, 1 };
-        imageInfo.mipLevels = 1;
+        imageInfo.mipLevels = mipLevels;
         imageInfo.arrayLayers = 1;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.tiling = hostVisible ? VK_IMAGE_TILING_LINEAR : VK_IMAGE_TILING_OPTIMAL;
@@ -351,7 +354,7 @@ namespace vkeng {
         viewInfo.format = format;
         viewInfo.subresourceRange.aspectMask = getImageAspectMask(format);
         viewInfo.subresourceRange.baseMipLevel = 0;
-        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.levelCount = mipLevels;
         viewInfo.subresourceRange.baseArrayLayer = 0;
         viewInfo.subresourceRange.layerCount = 1;
         
@@ -365,6 +368,7 @@ namespace vkeng {
         
         auto imageObj = std::shared_ptr<Image>(new Image(device, allocator, image, allocation,
                                             imageView, width, height, format));
+        imageObj->m_mipLevels = mipLevels;
         return Result<std::shared_ptr<Image>>(imageObj);
     }
 
