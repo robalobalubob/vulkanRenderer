@@ -259,3 +259,6 @@ vkeng_add_render_test(texture_filtering model_viewer cube.obj "" --checker-floor
 vkeng_add_render_test(material_grid model_viewer cube.obj "" --material-grid)
 # glTF: the generated test scene (tools/make_gltf_test_asset.py), loaded from the .glb
 vkeng_add_render_test(gltf_scene model_viewer gltf/test_scene.glb "")
+# MSAA off: keeps the single-sample scene pass covered. Lines, points and
+# wireframe make coverage.rd the scene where MSAA changes the most.
+vkeng_add_render_test(coverage_no_msaa rd_viewer rd/coverage.rd 0 --msaa 1)

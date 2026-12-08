@@ -54,7 +54,8 @@ namespace vkeng {
          * @note Uses VK_ATTACHMENT_LOAD_OP_CLEAR for both attachments
          */
         explicit RenderPass(VkDevice device, VkFormat colorFormat, VkFormat depthFormat,
-                            VkImageLayout colorFinalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+                            VkImageLayout colorFinalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                            VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
         
         /**
          * @brief Destroys the render pass
@@ -67,7 +68,7 @@ namespace vkeng {
         RenderPass(const RenderPass&) = delete;
         RenderPass& operator=(const RenderPass&) = delete;
         RenderPass(RenderPass&& other) noexcept
-            : device_(other.device_), renderPass_(other.renderPass_) {
+            : device_(other.device_), renderPass_(other.renderPass_), samples_(other.samples_) {
             other.device_ = VK_NULL_HANDLE;
             other.renderPass_ = VK_NULL_HANDLE;
         }
@@ -78,6 +79,7 @@ namespace vkeng {
                 }
                 device_ = other.device_;
                 renderPass_ = other.renderPass_;
+                samples_ = other.samples_;
                 other.device_ = VK_NULL_HANDLE;
                 other.renderPass_ = VK_NULL_HANDLE;
             }
@@ -87,8 +89,12 @@ namespace vkeng {
         /** @brief Gets the raw Vulkan render pass handle for framebuffer/pipeline creation. */
         VkRenderPass get() const { return renderPass_; }
 
+        /** @brief Samples per pixel of the color and depth attachments; pipelines must match. */
+        VkSampleCountFlagBits samples() const { return samples_; }
+
         private:
         VkDevice device_{VK_NULL_HANDLE};           ///< Logical device for resource cleanup
         VkRenderPass renderPass_{VK_NULL_HANDLE};   ///< Vulkan render pass object
+        VkSampleCountFlagBits samples_{VK_SAMPLE_COUNT_1_BIT}; ///< MSAA sample count
     };
 } // namespace vkeng

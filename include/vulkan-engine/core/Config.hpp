@@ -39,6 +39,7 @@ namespace vkeng {
         struct Render {
             std::string vertexShaderPath = "shaders/vert.spv";      ///< Relative paths prefer build-staged shader output when available
             std::string fragmentShaderPath = "shaders/frag.spv";    ///< Relative paths prefer build-staged shader output when available
+            uint32_t msaaSamples = 4;   ///< Scene MSAA samples per pixel; 1 disables MSAA. Clamped to the device.
         } render;
 
         /**

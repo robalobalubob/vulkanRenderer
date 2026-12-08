@@ -110,6 +110,15 @@ namespace vkeng {
          */
         float maxSamplerAnisotropy() const { return maxSamplerAnisotropy_; }
 
+        /**
+         * @brief Highest sample count usable for a color + depth framebuffer.
+         *
+         * The intersection of framebufferColorSampleCounts and
+         * framebufferDepthSampleCounts, so an MSAA scene target and its depth
+         * buffer can both use it. Always at least VK_SAMPLE_COUNT_1_BIT.
+         */
+        VkSampleCountFlagBits maxUsableSampleCount() const { return maxSampleCount_; }
+
         private:
         // ============================================================================
         // Internal Device Setup Methods
@@ -141,6 +150,7 @@ namespace vkeng {
         bool wideLines_{false};                           ///< lineWidth != 1.0
         bool largePoints_{false};                         ///< gl_PointSize != 1.0
         float maxSamplerAnisotropy_{1.0f};                ///< 1 when samplerAnisotropy is unavailable
+        VkSampleCountFlagBits maxSampleCount_{VK_SAMPLE_COUNT_1_BIT}; ///< Color+depth framebuffer MSAA limit
 
         // Future expansion: Add support for compute queues, transfer queues, etc.
     };

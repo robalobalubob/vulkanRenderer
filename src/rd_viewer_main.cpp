@@ -48,21 +48,25 @@ int main(int argc, char* argv[]) {
 
     if (argc < 2) {
         std::fprintf(stderr,
-                     "Usage: rd_viewer <scene.rd> [--capture <out.ppm>] [--frame <n>]\n"
+                     "Usage: rd_viewer <scene.rd> [--capture <out.ppm>] [--frame <n>] [--msaa <n>]\n"
                      "  --capture  render a few frames, write a PPM, and exit\n"
-                     "  --frame    animation frame to capture (0-based, default 0)\n");
+                     "  --frame    animation frame to capture (0-based, default 0)\n"
+                     "  --msaa     MSAA samples per pixel (1 = off, default 4)\n");
         return EXIT_FAILURE;
     }
     const std::string rdFilePath = argv[1];
 
     std::string capturePath;
     int captureFrameIndex = -1;
+    int msaaSamples = -1;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--capture" && i + 1 < argc) {
             capturePath = argv[++i];
         } else if (arg == "--frame" && i + 1 < argc) {
             captureFrameIndex = std::atoi(argv[++i]);
+        } else if (arg == "--msaa" && i + 1 < argc) {
+            msaaSamples = std::atoi(argv[++i]);
         } else {
             std::fprintf(stderr, "rd_viewer: unrecognized argument '%s'\n", arg.c_str());
             return EXIT_FAILURE;
@@ -76,6 +80,9 @@ int main(int argc, char* argv[]) {
         config.window.height = 768;
         config.window.resizable = true;
         prescanDisplaySettings(rdFilePath, config);
+        if (msaaSamples > 0) {
+            config.render.msaaSamples = static_cast<uint32_t>(msaaSamples);
+        }
 
         LOG_INFO(GENERAL, "rd_viewer: loading {}", rdFilePath);
         vkeng::RdViewerApp app(config, rdFilePath);

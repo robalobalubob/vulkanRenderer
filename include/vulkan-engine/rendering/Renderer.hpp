@@ -41,6 +41,7 @@ namespace vkeng {
     class SceneNode;
     class Mesh;
     class Buffer;
+    class Image;
 
     /**
      * @class Renderer
@@ -68,6 +69,9 @@ namespace vkeng {
         /// Independent of how many swapchain images the driver provides.
         static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
+        /// MSAA samples per pixel the renderer starts with (clamped to the device).
+        static constexpr uint32_t DEFAULT_MSAA_SAMPLES = 4;
+
         /** @brief Compiled SPIR-V shaders for the main and shadow pipelines. */
         struct ShaderPaths {
             std::filesystem::path vertex;
@@ -89,6 +93,7 @@ namespace vkeng {
          * @param memoryManager Allocator for every buffer and image the renderer creates
          * @param shaders Compiled shaders for the main and shadow pipelines
          * @param fallbacks Textures bound to material slots that have none
+         * @param msaaSamples Scene MSAA samples per pixel (1 = off); clamped to the device
          *
          * Creates the render passes, pipeline manager, descriptors, uniform buffers,
          * shadow map, framebuffers, command buffers and synchronization objects.
@@ -99,7 +104,8 @@ namespace vkeng {
         Renderer(IWindow* window, VulkanDevice& device, VulkanSwapChain& swapChain,
                  std::shared_ptr<MemoryManager> memoryManager,
                  const ShaderPaths& shaders,
-                 const Material::FallbackTextures& fallbacks);
+                 const Material::FallbackTextures& fallbacks,
+                 uint32_t msaaSamples = DEFAULT_MSAA_SAMPLES);
 
         ~Renderer();
 
@@ -138,6 +144,19 @@ namespace vkeng {
         /** @brief Bloom mix strength (0 disables bloom). */
         void setBloomStrength(float strength) { m_postProcess->setBloomStrength(strength); }
         float getBloomStrength() const { return m_postProcess->getBloomStrength(); }
+
+        /**
+         * @brief Set the scene pass's MSAA sample count (1 turns MSAA off).
+         *
+         * Rounded down to a power of two and clamped to the device's limit. The
+         * multisampled color is resolved into the HDR target before bloom and
+         * tone mapping. Changing it idles the device and rebuilds the scene
+         * render pass, its targets and the scene pipelines, so it is meant for
+         * settings changes, not per-frame use.
+         */
+        void setMsaaSamples(uint32_t samples);
+        /** @brief Current MSAA sample count of the scene pass. */
+        uint32_t getMsaaSamples() const { return static_cast<uint32_t>(m_msaaSamples); }
 
         /** @brief Enable or disable frustum culling. */
         void setCullingEnabled(bool enabled) { m_cullingEnabled = enabled; }
@@ -195,6 +214,12 @@ namespace vkeng {
 
         /** @brief Creates the shadow map and its descriptor set (set 2). */
         void createShadowResources();
+
+        /** @brief Creates the scene render pass with the current MSAA sample count. */
+        void createSceneRenderPass();
+
+        /** @brief Rounds a requested sample count to one the device supports. */
+        VkSampleCountFlagBits clampSampleCount(uint32_t requested) const;
 
         /**
          * @brief Creates framebuffers for all swap chain images
@@ -334,6 +359,9 @@ namespace vkeng {
         /// Uploads m_frameMaterials into the given frame's storage buffer.
         void uploadMaterials(size_t frameIndex);
         VkFramebuffer m_sceneFramebuffer = VK_NULL_HANDLE;  ///< HDR color + depth, target of the scene pass
+        VkSampleCountFlagBits m_msaaSamples = VK_SAMPLE_COUNT_1_BIT; ///< Scene pass MSAA sample count
+        std::shared_ptr<Image> m_msaaColor;  ///< Multisampled HDR color, resolved into the HDR target (MSAA only)
+        std::shared_ptr<Image> m_msaaDepth;  ///< Multisampled depth (MSAA only; otherwise the swapchain's depth)
         std::unique_ptr<PostProcess> m_postProcess;          ///< HDR image, bloom and composite to the swapchain
         bool m_framebufferResized = false;                  ///< Flag indicating pending resize
         

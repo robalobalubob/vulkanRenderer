@@ -226,11 +226,12 @@ namespace vkeng {
         }
 
         // --- 6. Multisample State ---
-        // Configures anti-aliasing.
+        // MSAA: the rasterizer tests coverage and depth at this many points per
+        // pixel; the fragment shader still runs once per pixel (no sample shading).
         VkPipelineMultisampleStateCreateInfo multisampling{};
         multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
         multisampling.sampleShadingEnable = VK_FALSE;
-        multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        multisampling.rasterizationSamples = config.samples;
 
         // --- 7. Color Blend State ---
         VkPipelineColorBlendAttachmentState colorBlendAttachment{};

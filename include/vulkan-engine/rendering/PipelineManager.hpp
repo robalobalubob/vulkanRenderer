@@ -87,6 +87,7 @@ namespace vkeng {
                 h ^= std::hash<bool>{}(c.depthOnly) << 6;
                 h ^= std::hash<int>{}(static_cast<int>(c.topology)) << 7;
                 h ^= std::hash<int>{}(static_cast<int>(c.polygonMode)) << 8;
+                h ^= std::hash<int>{}(static_cast<int>(c.samples)) << 9;
                 return h;
             }
         };

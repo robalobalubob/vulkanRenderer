@@ -144,10 +144,24 @@ namespace vkeng {
         fillModeNonSolid_ = supported.fillModeNonSolid == VK_TRUE;
         wideLines_        = supported.wideLines == VK_TRUE;
         largePoints_      = supported.largePoints == VK_TRUE;
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physicalDevice_, &properties);
         if (supported.samplerAnisotropy == VK_TRUE) {
-            VkPhysicalDeviceProperties properties{};
-            vkGetPhysicalDeviceProperties(physicalDevice_, &properties);
             maxSamplerAnisotropy_ = properties.limits.maxSamplerAnisotropy;
+        }
+
+        // MSAA: the scene pass needs the same count for its color and depth
+        // attachments, so only counts both support are usable.
+        const VkSampleCountFlags counts = properties.limits.framebufferColorSampleCounts
+                                        & properties.limits.framebufferDepthSampleCounts;
+        maxSampleCount_ = VK_SAMPLE_COUNT_1_BIT;
+        for (VkSampleCountFlagBits candidate : {VK_SAMPLE_COUNT_64_BIT, VK_SAMPLE_COUNT_32_BIT,
+                                                VK_SAMPLE_COUNT_16_BIT, VK_SAMPLE_COUNT_8_BIT,
+                                                VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_2_BIT}) {
+            if (counts & candidate) {
+                maxSampleCount_ = candidate;
+                break;
+            }
         }
 
         VkPhysicalDeviceFeatures deviceFeatures{};

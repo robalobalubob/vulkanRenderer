@@ -190,13 +190,14 @@ namespace vkeng {
         VkFormat format,
         VkImageUsageFlags usage,
         bool hostVisible,
-        uint32_t mipLevels) {
+        uint32_t mipLevels,
+        VkSampleCountFlagBits samples) {
         
-        auto image = Image::create(m_device, m_allocator, width, height, format, usage, hostVisible, mipLevels);
+        auto image = Image::create(m_device, m_allocator, width, height, format, usage, hostVisible, mipLevels, samples);
         
         if (image) {
             // A rough estimate for image size, as actual size depends on format and tiling.
-            VkDeviceSize imageSize = width * height * 4;
+            VkDeviceSize imageSize = static_cast<VkDeviceSize>(width) * height * 4 * samples;
             updateStats(imageSize, true, false);
             
             if (m_debugMode) {

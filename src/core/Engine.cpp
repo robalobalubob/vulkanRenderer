@@ -164,7 +164,8 @@ namespace vkeng {
         shaders.post.compositeFragment = resolveShaderPath("", "composite_frag.spv");
 
         Material::FallbackTextures fallbacks{fallbackTexture_, fallbackNormalTexture_, fallbackMRTexture_};
-        renderer_ = std::make_unique<Renderer>(window_.get(), *device_, *swapChain_, memoryManager_, shaders, fallbacks);
+        renderer_ = std::make_unique<Renderer>(window_.get(), *device_, *swapChain_, memoryManager_, shaders, fallbacks,
+                                               config_.render.msaaSamples);
     }
 
     void Engine::run() {

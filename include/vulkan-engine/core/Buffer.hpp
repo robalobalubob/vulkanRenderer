@@ -236,6 +236,7 @@ namespace vkeng {
          * @param hostVisible Whether image should be CPU accessible (rare)
          * @param mipLevels Number of mip levels; the view spans all of them. Keep 1
          *        for render targets: a framebuffer attachment view may cover only one level
+         * @param samples Samples per pixel; above 1 makes a multisampled attachment
          * @return Result containing the created image or error
          * 
          * @note Automatically creates color aspect image view for shader access
@@ -248,7 +249,8 @@ namespace vkeng {
             VkFormat format,
             VkImageUsageFlags usage,
             bool hostVisible = false,
-            uint32_t mipLevels = 1);
+            uint32_t mipLevels = 1,
+            VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
         
         /**
          * @brief Destroys image, image view, and frees VMA memory allocation

@@ -36,7 +36,8 @@ namespace vkeng {
 Renderer::Renderer(IWindow* window, VulkanDevice& device, VulkanSwapChain& swapChain,
                    std::shared_ptr<MemoryManager> memoryManager,
                    const ShaderPaths& shaders,
-                   const Material::FallbackTextures& fallbacks)
+                   const Material::FallbackTextures& fallbacks,
+                   uint32_t msaaSamples)
     : m_window(window), m_device(device), m_swapChain(swapChain),
       m_memoryManager(std::move(memoryManager)), m_fallbacks(fallbacks) {
 
@@ -47,9 +48,10 @@ Renderer::Renderer(IWindow* window, VulkanDevice& device, VulkanSwapChain& swapC
     // sample; PostProcess then bloom-filters and tone-maps it into the swapchain.
     m_postProcess = std::make_unique<PostProcess>(m_device.getDevice(), m_memoryManager,
                                                   m_swapChain.imageFormat(), shaders.post);
-    m_renderPass = std::make_unique<RenderPass>(m_device.getDevice(), PostProcess::HDR_FORMAT,
-                                                m_swapChain.depthFormat(),
-                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    m_msaaSamples = clampSampleCount(msaaSamples);
+    LOG_INFO(VULKAN, "Scene MSAA: {}x (device limit {}x)", static_cast<uint32_t>(m_msaaSamples),
+             static_cast<uint32_t>(m_device.maxUsableSampleCount()));
+    createSceneRenderPass();
 
     // Initialize all rendering resources
     createPipelineResources(shaders);
@@ -81,6 +83,8 @@ Renderer::Renderer(IWindow* window, VulkanDevice& device, VulkanSwapChain& swapC
  */
 Renderer::~Renderer() {
     vkDestroyFramebuffer(m_device.getDevice(), m_sceneFramebuffer, nullptr);
+    m_msaaColor.reset();
+    m_msaaDepth.reset();
     m_postProcess.reset();
     for (auto& frame : m_frames) {
         vkDestroySemaphore(m_device.getDevice(), frame.imageAvailableSemaphore, nullptr);
@@ -605,6 +609,7 @@ void Renderer::issueDrawCalls(VkCommandBuffer commandBuffer) {
             config.cullMode = dc.cullMode;
             config.topology = dc.topology;
             config.polygonMode = dc.polygonMode;
+            config.samples = m_renderPass->samples();  // Pipelines must match the pass's MSAA count
             // Transparent objects: read depth but don't write (allows correct layering)
             if (dc.blendMode == BlendMode::AlphaBlend) {
                 config.depthWriteEnable = false;
@@ -781,6 +786,46 @@ void Renderer::collectLights(const SceneNode& root, std::vector<GpuLight>& outLi
     }
 }
 
+VkSampleCountFlagBits Renderer::clampSampleCount(uint32_t requested) const {
+    // Round down to a power of two, then to what the device supports.
+    uint32_t count = 1;
+    while (count * 2 <= requested && count < 64) {
+        count *= 2;
+    }
+    const auto deviceMax = static_cast<uint32_t>(m_device.maxUsableSampleCount());
+    return static_cast<VkSampleCountFlagBits>(std::min(count, deviceMax));
+}
+
+void Renderer::createSceneRenderPass() {
+    m_renderPass = std::make_unique<RenderPass>(m_device.getDevice(), PostProcess::HDR_FORMAT,
+                                                m_swapChain.depthFormat(),
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                m_msaaSamples);
+}
+
+void Renderer::setMsaaSamples(uint32_t samples) {
+    const VkSampleCountFlagBits clamped = clampSampleCount(samples);
+    if (clamped != static_cast<VkSampleCountFlagBits>(samples)) {
+        LOG_INFO(VULKAN, "MSAA {}x requested; using {}x (device limit {}x)", samples,
+                 static_cast<uint32_t>(clamped), static_cast<uint32_t>(m_device.maxUsableSampleCount()));
+    }
+    if (clamped == m_msaaSamples) {
+        return;
+    }
+
+    // The sample count is baked into the render pass, the framebuffer's images
+    // and every scene pipeline, so all three are rebuilt. The device is idled
+    // first because in-flight frames still use the old ones.
+    vkDeviceWaitIdle(m_device.getDevice());
+    m_msaaSamples = clamped;
+    vkDestroyFramebuffer(m_device.getDevice(), m_sceneFramebuffer, nullptr);
+    m_sceneFramebuffer = VK_NULL_HANDLE;
+    m_pipelineManager->invalidateAll();
+    createSceneRenderPass();
+    createFramebuffers();
+    LOG_INFO(VULKAN, "MSAA set to {}x", static_cast<uint32_t>(m_msaaSamples));
+}
+
 void Renderer::createFramebuffers() {
     VkExtent2D extent = m_swapChain.extent();
     LOG_INFO(VULKAN, "Creating scene framebuffer and post-process targets at {}x{}",
@@ -791,10 +836,38 @@ void Renderer::createFramebuffers() {
 
     // One scene framebuffer serves every swapchain image: the scene no longer
     // renders into the swapchain directly, only the composite pass does.
-    std::array<VkImageView, 2> attachments = {
-        m_postProcess->getHdrImageView(),
-        m_swapChain.depthImageView()
-    };
+    std::vector<VkImageView> attachments;
+    m_msaaColor.reset();
+    m_msaaDepth.reset();
+    if (m_msaaSamples == VK_SAMPLE_COUNT_1_BIT) {
+        attachments = {m_postProcess->getHdrImageView(), m_swapChain.depthImageView()};
+    } else {
+        // MSAA: draw into multisampled color and depth images, and let the render
+        // pass resolve (average) the color into PostProcess's HDR image, which the
+        // bloom and composite passes then sample exactly as before. The resolve is
+        // a plain average of linear HDR values, so an edge against a very bright
+        // pixel (an emissive light, say) stays nearly as hard as without MSAA: the
+        // average is still bright enough to tone-map to white. Neither image
+        // outlives the pass, so both are transient attachments.
+        const VkImageUsageFlags transient = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+        auto colorResult = m_memoryManager->createImage(
+            extent.width, extent.height, PostProcess::HDR_FORMAT,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | transient, false, 1, m_msaaSamples);
+        if (!colorResult) {
+            throw std::runtime_error("Failed to create MSAA color target: " + colorResult.getError().message);
+        }
+        auto depthResult = m_memoryManager->createImage(
+            extent.width, extent.height, m_swapChain.depthFormat(),
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | transient, false, 1, m_msaaSamples);
+        if (!depthResult) {
+            throw std::runtime_error("Failed to create MSAA depth target: " + depthResult.getError().message);
+        }
+        m_msaaColor = colorResult.getValue();
+        m_msaaDepth = depthResult.getValue();
+        // Order matches RenderPass: color, depth, resolve.
+        attachments = {m_msaaColor->getImageView(), m_msaaDepth->getImageView(),
+                       m_postProcess->getHdrImageView()};
+    }
 
     VkFramebufferCreateInfo framebufferInfo{};
     framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
@@ -888,9 +961,7 @@ void Renderer::recreateSwapChain(Camera& camera) {
     // The render pass references the swapchain formats and pipelines reference
     // the render pass. The on-disk PipelineCache survives invalidation.
     m_pipelineManager->invalidateAll();
-    m_renderPass = std::make_unique<RenderPass>(m_device.getDevice(), PostProcess::HDR_FORMAT,
-                                                m_swapChain.depthFormat(),
-                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    createSceneRenderPass();
 
     // Update camera aspect ratio using swapchain extent (source of truth)
     if (camera.getType() == CameraType::Perspective) {

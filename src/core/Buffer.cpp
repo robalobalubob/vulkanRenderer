@@ -317,7 +317,8 @@ namespace vkeng {
     Result<std::shared_ptr<Image>> Image::create(VkDevice device, VmaAllocator allocator,
                                         uint32_t width, uint32_t height,
                                         VkFormat format, VkImageUsageFlags usage,
-                                        bool hostVisible, uint32_t mipLevels) {
+                                        bool hostVisible, uint32_t mipLevels,
+                                        VkSampleCountFlagBits samples) {
         mipLevels = std::max(mipLevels, 1u);
         
         VkImageCreateInfo imageInfo = {};
@@ -327,7 +328,7 @@ namespace vkeng {
         imageInfo.extent = { width, height, 1 };
         imageInfo.mipLevels = mipLevels;
         imageInfo.arrayLayers = 1;
-        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.samples = samples;
         imageInfo.tiling = hostVisible ? VK_IMAGE_TILING_LINEAR : VK_IMAGE_TILING_OPTIMAL;
         imageInfo.usage = usage;
         imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;

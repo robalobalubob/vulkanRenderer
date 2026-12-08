@@ -82,6 +82,8 @@ namespace vkeng {
         bool depthWriteEnable = true;
         bool depthTestEnable = true;
         bool depthOnly = false;       ///< True for depth-only passes (no color attachments)
+        /// Must match the sample count of the render pass's attachments.
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 
         bool operator==(const PipelineConfig& other) const {
             return vertShaderPath == other.vertShaderPath
@@ -92,7 +94,8 @@ namespace vkeng {
                 && polygonMode == other.polygonMode
                 && depthWriteEnable == other.depthWriteEnable
                 && depthTestEnable == other.depthTestEnable
-                && depthOnly == other.depthOnly;
+                && depthOnly == other.depthOnly
+                && samples == other.samples;
         }
     };
 
