@@ -1,0 +1,23 @@
+{
+  "asset": {"version": "2.0", "generator": "hand-written for unit_gltf_oracle"},
+  "extensionsUsed": ["KHR_lights_punctual"],
+  "extensions": {
+    "KHR_lights_punctual": {
+      "lights": [
+        {"name": "sun", "type": "directional", "color": [1.0, 0.95, 0.9], "intensity": 3.0},
+        {"name": "bulb", "type": "point", "color": [1.0, 0.5, 0.25], "intensity": 40.0, "range": 5.0},
+        {"name": "lamp", "type": "spot", "intensity": 120.0, "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.6}},
+        {"type": "spot", "spot": {}}
+      ]
+    }
+  },
+  "scene": 0,
+  "scenes": [{"nodes": [0, 1, 2]}],
+  "nodes": [
+    {"name": "sun node", "rotation": [-0.3826834, 0.0, 0.0, 0.9238795], "extensions": {"KHR_lights_punctual": {"light": 0}}},
+    {"name": "bulb node", "translation": [0.0, 2.0, 1.0], "extensions": {"KHR_lights_punctual": {"light": 1}},
+     "children": [3]},
+    {"name": "lamp node", "translation": [2.0, 3.0, 0.0], "extensions": {"KHR_lights_punctual": {"light": 2}}},
+    {"name": "child lamp", "translation": [0.0, 1.0, 0.0], "extensions": {"KHR_lights_punctual": {"light": 3}}}
+  ]
+}

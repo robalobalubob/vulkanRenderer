@@ -16,7 +16,8 @@ This project is a renderer, and its work goes into image quality and the renderi
 - **Own parser**: a strict JSON parser (`Json.cpp`) and a glTF document layer (`GltfDocument.cpp`) for `.gltf` and `.glb` files, with external files or base64 data URIs. Every index and byte range is validated, and errors name the element, e.g. `accessors[3]: elements run past the end of bufferView 1`
 - **Checked against cgltf**: `gltf_oracle_test` loads each file with our parser and with cgltf (used only in that test) and compares every accessor value, node matrix, material and image. It matches on the generated test asset and on the Khronos samples NormalTangentMirrorTest and DamagedHelmet
 - **Scene building** (`GltfSceneLoader`): nodes with their transforms (including shear from rotated children of non-uniformly scaled parents), one child node per extra primitive, sRGB base colour and emissive textures, linear normal / metallic-roughness / occlusion textures, alpha modes, double-sided materials, flat normals when a file has none, computed tangents when it has none, reversed winding for mirrored nodes, glTF's default material
-- **Not supported yet**: animation, skins, morph targets, cameras, lights (`KHR_lights_punctual`), sparse accessors, a second UV set, sampler wrap/filter settings (always repeat + trilinear, glTF's defaults), draw modes other than triangles (skipped with a warning). Files that list anything in `extensionsRequired` are rejected with a clear message
+- **Lights** (`KHR_lights_punctual`): directional, point and spot lights become `Light` components on their nodes. Intensity is divided by pi, because the extension's lux and candela multiply the BRDF directly while the engine folds pi into its lights; range 0 (unlimited) becomes a window too wide to matter. The renderer draws at most 8 lights
+- **Not supported yet**: animation, skins, morph targets, cameras, sparse accessors, a second UV set, sampler wrap/filter settings (always repeat + trilinear, glTF's defaults), draw modes other than triangles (skipped with a warning). Files that list anything in `extensionsRequired` are rejected with a clear message
 - **Test asset**: `tools/make_gltf_test_asset.py` generates `assets/gltf/test_scene` in all three containers; the Khronos glTF Validator (`tools/validate_gltf.js`) reports no errors on them. The `gltf_scene` render test covers interleaved and shared accessors, three index widths, normalized attributes, a matrix node, shear, mirroring, two primitives in one mesh, sRGB and linear textures, supplied and computed tangents, alpha mask, a double-sided back face, and a primitive with no normals, indices or material. Not covered by any test yet: BLEND mode, and the warning paths (a second UV set, an undecodable image). Sampler settings and optional extensions are ignored; extensions get a warning, samplers don't
 
 ### **Material System**
@@ -398,7 +399,7 @@ image in `tests/golden/`, allowing small per-channel differences. A test also fa
 validation layers only run in Debug builds, so use Debug for the full check. Each test opens a window briefly.
 
 Three unit tests run without a window: `unit_json` (the JSON parser), `unit_gltf` (files the glTF parser
-must reject, base64, the `.glb` container) and `unit_gltf_oracle` (our glTF parser against cgltf).
+must reject, base64, the `.glb` container, light defaults) and `unit_gltf_oracle` (our glTF parser against cgltf).
 
 The saved images came from one machine, so a different GPU or driver may need its own. After an intended
 visual change, set `VKENG_UPDATE_GOLDENS=1` while running `ctest` to replace them, then review the new images.

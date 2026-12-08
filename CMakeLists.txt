@@ -226,7 +226,8 @@ target_link_libraries(gltf_oracle_test PRIVATE vulkan-engine)
 add_test(NAME unit_gltf_oracle COMMAND gltf_oracle_test
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene.gltf"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene.glb"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene_embedded.gltf")
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf/test_scene_embedded.gltf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf/lights.gltf")
 
 # Extra arguments after `frame` are passed to the viewer (e.g. --checker-floor).
 # They travel to the script joined with "|", since -D values cannot hold a list.

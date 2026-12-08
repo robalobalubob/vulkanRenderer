@@ -10,7 +10,8 @@
 //   accessors: count, type, component type, normalized, and every decoded value
 //   images: uri or bufferView, mimeType, byte length and a hash of the bytes
 //   textures, materials (all factors and texture references), primitives,
-//   nodes (mesh, children, local transform matrix) and scenes
+//   nodes (mesh, light, children, local transform matrix), scenes and
+//   KHR_lights_punctual lights
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
@@ -105,7 +106,7 @@ static Summary summarizeOurs(const gltf::Document& d) {
     }
     for (size_t i = 0; i < d.nodes.size(); ++i) {
         const auto& n = d.nodes[i];
-        Entry e{idx("node", i) + " " + n.name, {double(n.mesh)}};
+        Entry e{idx("node", i) + " " + n.name, {double(n.mesh), double(n.light)}};
         for (uint32_t c : n.children) e.values.push_back(c);
         s.push_back(std::move(e));
         const glm::mat4 m = n.localTransform();
@@ -117,6 +118,13 @@ static Summary summarizeOurs(const gltf::Document& d) {
         Entry e{idx("scene", i) + " " + d.scenes[i].name, {}};
         for (uint32_t n : d.scenes[i].nodes) e.values.push_back(n);
         s.push_back(std::move(e));
+    }
+    for (size_t i = 0; i < d.lights.size(); ++i) {
+        const auto& l = d.lights[i];
+        const bool spot = l.type == gltf::Light::Type::Spot;
+        s.push_back({idx("light", i) + " " + l.name,
+                     {double(int(l.type)), l.color.r, l.color.g, l.color.b, l.intensity, l.range,
+                      spot ? l.innerConeAngle : 0.0, spot ? l.outerConeAngle : 0.0}});
     }
     return s;
 }
@@ -241,7 +249,8 @@ static Summary summarizeCgltf(const cgltf_data* d, const std::string& baseDir) {
     }
     for (size_t i = 0; i < d->nodes_count; ++i) {
         const cgltf_node& n = d->nodes[i];
-        Entry e{idx("node", i) + " " + (n.name ? n.name : ""), {indexOf(n.mesh, d->meshes)}};
+        Entry e{idx("node", i) + " " + (n.name ? n.name : ""),
+                {indexOf(n.mesh, d->meshes), indexOf(n.light, d->lights)}};
         for (size_t c = 0; c < n.children_count; ++c) e.values.push_back(indexOf(n.children[c], d->nodes));
         s.push_back(std::move(e));
         float m[16];
@@ -252,6 +261,14 @@ static Summary summarizeCgltf(const cgltf_data* d, const std::string& baseDir) {
         Entry e{idx("scene", i) + " " + (d->scenes[i].name ? d->scenes[i].name : ""), {}};
         for (size_t n = 0; n < d->scenes[i].nodes_count; ++n) e.values.push_back(indexOf(d->scenes[i].nodes[n], d->nodes));
         s.push_back(std::move(e));
+    }
+    for (size_t i = 0; i < d->lights_count; ++i) {
+        const cgltf_light& l = d->lights[i];
+        // cgltf's light enum starts with "invalid", like its primitive enum
+        const bool spot = l.type == cgltf_light_type_spot;
+        s.push_back({idx("light", i) + " " + (l.name ? l.name : ""),
+                     {double(int(l.type) - 1), l.color[0], l.color[1], l.color[2], l.intensity, l.range,
+                      spot ? l.spot_inner_cone_angle : 0.0, spot ? l.spot_outer_cone_angle : 0.0}});
     }
     return s;
 }

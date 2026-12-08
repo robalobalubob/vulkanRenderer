@@ -91,6 +91,7 @@ Renderer::~Renderer() {
     m_shadowPass.reset();
     m_pipelineManager.reset();
     m_materialDescriptorPool.reset();
+    m_retiredMaterialDescriptorPools.clear();
     m_textureSetLayout.reset();
     m_shadowSetLayout.reset();
 
@@ -115,7 +116,7 @@ void Renderer::createPipelineResources(const ShaderPaths& shaders) {
         {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // occlusion
         {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // emissive
     });
-    m_materialDescriptorPool = DescriptorManager::get().createPool(32);
+    m_materialDescriptorPool = DescriptorManager::get().createPool(m_materialPoolCapacity);
 
     // Set 2: the shadow map, one comparison sampler
     m_shadowSetLayout = DescriptorManager::get().createCombinedLayout({
@@ -175,9 +176,7 @@ void Renderer::createFrameResources() {
 }
 
 void Renderer::createFallbackDescriptorSet() {
-    auto setResult = m_materialDescriptorPool->allocateDescriptorSet(m_textureSetLayout);
-    if (!setResult) throw std::runtime_error("Failed to allocate fallback texture descriptor set");
-    m_fallbackTextureDescriptorSet = setResult.getValue();
+    m_fallbackTextureDescriptorSet = allocateFromMaterialPool(m_textureSetLayout, "fallback texture");
 
     DescriptorSet fallbackDescSet(m_device.getDevice(), m_fallbackTextureDescriptorSet, m_textureSetLayout);
     fallbackDescSet.writeImage(0, m_fallbacks.white->getImage(), m_fallbacks.white->getSampler());
@@ -191,17 +190,38 @@ void Renderer::createFallbackDescriptorSet() {
 void Renderer::createShadowResources() {
     m_shadowPass = std::make_unique<ShadowPass>(m_device.getDevice(), m_device.getPhysicalDevice(), m_memoryManager);
 
-    auto setResult = m_materialDescriptorPool->allocateDescriptorSet(m_shadowSetLayout);
-    if (!setResult) throw std::runtime_error("Failed to allocate shadow descriptor set");
-    m_shadowDescriptorSet = setResult.getValue();
+    m_shadowDescriptorSet = allocateFromMaterialPool(m_shadowSetLayout, "shadow map");
 
     DescriptorSet shadowDescSet(m_device.getDevice(), m_shadowDescriptorSet, m_shadowSetLayout);
     shadowDescSet.writeImage(0, m_shadowPass->getDepthImage(), m_shadowPass->getSampler(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     shadowDescSet.update();
 }
 
+VkDescriptorSet Renderer::allocateFromMaterialPool(const std::shared_ptr<DescriptorSetLayout>& layout,
+                                                   const std::string& what) {
+    // A pool holds a fixed number of sets, and a glTF file can hold far more
+    // textured materials than the first pool's 32. Past maxSets, Vulkan lets
+    // vkAllocateDescriptorSets either fail or quietly succeed, depending on the
+    // driver, so count rather than wait for a failure that may never come: open
+    // another pool when this one is full. A full pool stays alive for its sets.
+    if (m_materialPoolSetsUsed >= m_materialPoolCapacity) {
+        m_retiredMaterialDescriptorPools.push_back(m_materialDescriptorPool);
+        m_materialDescriptorPool = DescriptorManager::get().createPool(MATERIAL_SETS_PER_POOL);
+        if (!m_materialDescriptorPool) throw std::runtime_error("Failed to create a material descriptor pool");
+        m_materialPoolCapacity = MATERIAL_SETS_PER_POOL;
+        m_materialPoolSetsUsed = 0;
+        LOG_DEBUG(RENDERING, "Opened material descriptor pool #{}", m_retiredMaterialDescriptorPools.size() + 1);
+    }
+
+    auto setResult = m_materialDescriptorPool->allocateDescriptorSet(layout);
+    if (!setResult) throw std::runtime_error("Failed to allocate the " + what + " descriptor set");
+    ++m_materialPoolSetsUsed;
+    return setResult.getValue();
+}
+
 void Renderer::createMaterialDescriptors(Material& material) {
-    material.createDescriptorSet(m_device.getDevice(), m_materialDescriptorPool, m_textureSetLayout, m_fallbacks);
+    const VkDescriptorSet set = allocateFromMaterialPool(m_textureSetLayout, "material '" + material.getName() + "'");
+    material.writeDescriptorSet(m_device.getDevice(), set, m_textureSetLayout, m_fallbacks);
 }
 
 // ============================================================================

@@ -13,6 +13,8 @@
  *   roles gets two textures.
  * - Mirrored nodes (negative determinant) get their triangle winding reversed,
  *   because the pipeline treats counter-clockwise as the front face.
+ * - KHR_lights_punctual lights become Light components on their nodes, with
+ *   intensity divided by pi to match the engine's light units.
  * - Missing normals become flat normals (the spec's rule), missing tangents are
  *   computed, and a primitive without a material uses glTF's default material.
  */
@@ -42,6 +44,7 @@ struct GltfScene {
     std::vector<std::shared_ptr<Material>> materials;   ///< Every material created; each needs createMaterialDescriptors
     glm::vec3 boundsCenter{0.0f};                       ///< World-space center of all geometry
     float boundsRadius = 1.0f;                          ///< World-space bounding radius
+    uint32_t lightCount = 0;                            ///< KHR_lights_punctual lights placed in the scene
     std::vector<std::string> warnings;                  ///< Features skipped while loading
 };
 
