@@ -21,6 +21,7 @@ layout(set = 0, binding = 0) uniform GlobalUbo {
     uint _pad1;
     uint _pad2;
     Light lights[MAX_LIGHTS];
+    vec4 iblParams;   // x = IBL intensity (0 = flat ambient), y = prefiltered max mip
 } ubo;
 
 // Boolean material properties (must match MaterialFlagBits in Uniforms.hpp)
@@ -56,6 +57,11 @@ layout(set = 1, binding = 3) uniform sampler2D texOcclusion;
 layout(set = 1, binding = 4) uniform sampler2D texEmissive;
 
 layout(set = 2, binding = 0) uniform sampler2DShadow texShadowMap;
+// Image-based lighting (see Environment.hpp). Black 1x1 fallbacks until an
+// environment is baked; only read when ubo.iblParams.x > 0.
+layout(set = 2, binding = 1) uniform samplerCube texIrradiance;
+layout(set = 2, binding = 2) uniform samplerCube texPrefiltered;
+layout(set = 2, binding = 3) uniform sampler2D texBrdfLut;
 
 layout(location = 0) in vec3 fragColor;
 layout(location = 1) in vec3 fragWorldPosition;

@@ -37,12 +37,12 @@ namespace vkeng {
          * @param device Vulkan logical device
          * @param uboSetLayout Descriptor set layout for set 0 (global UBO)
          * @param textureSetLayout Descriptor set layout for set 1 (per-material textures)
-         * @param shadowSetLayout Descriptor set layout for set 2 (shadow map), or VK_NULL_HANDLE to omit
+         * @param lightingSetLayout Descriptor set layout for set 2 (shadow map and environment), or VK_NULL_HANDLE to omit
          */
         PipelineManager(VkDevice device,
                         VkDescriptorSetLayout uboSetLayout,
                         VkDescriptorSetLayout textureSetLayout,
-                        VkDescriptorSetLayout shadowSetLayout = VK_NULL_HANDLE);
+                        VkDescriptorSetLayout lightingSetLayout = VK_NULL_HANDLE);
 
         ~PipelineManager() noexcept;
 

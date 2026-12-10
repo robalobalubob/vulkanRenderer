@@ -7,6 +7,7 @@
  */
 
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <glm/glm.hpp>
 
@@ -56,7 +57,18 @@ namespace vkeng {
         alignas(4)  uint32_t  _pad1 = 0;
         alignas(4)  uint32_t  _pad2 = 0;
         GpuLight lights[MAX_LIGHTS];             ///< Active light array
+        /// Image-based lighting: x = intensity (0 = off: flat ambient instead),
+        /// y = highest mip of the prefiltered cube, zw reserved. Last in the block
+        /// so shaders that never read it can declare the block without it.
+        alignas(16) glm::vec4 iblParams{0.f};
     };
+
+    // The shaders read this block with std140 rules. Three mat4 (192 bytes),
+    // three vec4 (48), four uints (16) and eight 64-byte lights (512) put
+    // iblParams at byte 768. If a member is added, this must fail loudly
+    // rather than let the shaders read the wrong bytes.
+    static_assert(offsetof(GlobalUbo, lights) == 256, "GlobalUbo layout no longer matches shader.frag");
+    static_assert(offsetof(GlobalUbo, iblParams) == 768, "GlobalUbo layout no longer matches shader.frag");
 
     /**
      * @brief Maximum materials the per-frame material buffer can hold.

@@ -8,18 +8,18 @@ namespace vkeng {
     PipelineManager::PipelineManager(VkDevice device,
                                      VkDescriptorSetLayout uboSetLayout,
                                      VkDescriptorSetLayout textureSetLayout,
-                                     VkDescriptorSetLayout shadowSetLayout)
+                                     VkDescriptorSetLayout lightingSetLayout)
         : m_device(device) {
 
-        // Create the shared pipeline layout: set 0 = UBO, set 1 = textures, set 2 = shadow map (optional)
+        // Create the shared pipeline layout: set 0 = UBO, set 1 = textures, set 2 = shadow map and environment (optional)
         VkPushConstantRange pushConstantRange{};
         pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         pushConstantRange.offset = 0;
         pushConstantRange.size = sizeof(MeshPushConstants);
 
         std::vector<VkDescriptorSetLayout> setLayouts = { uboSetLayout, textureSetLayout };
-        if (shadowSetLayout != VK_NULL_HANDLE) {
-            setLayouts.push_back(shadowSetLayout);
+        if (lightingSetLayout != VK_NULL_HANDLE) {
+            setLayouts.push_back(lightingSetLayout);
         }
 
         VkPipelineLayoutCreateInfo layoutInfo{};

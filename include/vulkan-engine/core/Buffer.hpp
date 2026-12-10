@@ -251,7 +251,26 @@ namespace vkeng {
             bool hostVisible = false,
             uint32_t mipLevels = 1,
             VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
-        
+
+        /**
+         * @brief Creates a cube map: one image with six square layers, one per face
+         *
+         * Layers are the faces in Vulkan's order: +X, -X, +Y, -Y, +Z, -Z. The
+         * image is created cube-compatible and its view is a CUBE view over all six
+         * layers and every mip level, so a shader samples it with a direction
+         * (samplerCube) and the hardware picks the face.
+         *
+         * @param size Width and height of each face, in pixels
+         * @param mipLevels Number of mip levels (each face halves per level)
+         */
+        static Result<std::shared_ptr<Image>> createCube(
+            VkDevice device,
+            VmaAllocator allocator,
+            uint32_t size,
+            VkFormat format,
+            VkImageUsageFlags usage,
+            uint32_t mipLevels = 1);
+
         /**
          * @brief Destroys image, image view, and frees VMA memory allocation
          */
@@ -302,7 +321,12 @@ namespace vkeng {
          * @return Mip level count, level 0 being full resolution
          */
         uint32_t getMipLevels() const { return m_mipLevels; }
-        
+
+        /**
+         * @brief Get the number of array layers (6 for a cube map, otherwise 1)
+         */
+        uint32_t getArrayLayers() const { return m_arrayLayers; }
+
     private:
         Image(VkDevice device, VmaAllocator allocator, 
             VkImage image, VmaAllocation allocation,
@@ -317,6 +341,7 @@ namespace vkeng {
         uint32_t m_width, m_height;
         VkFormat m_format;
         uint32_t m_mipLevels = 1;
+        uint32_t m_arrayLayers = 1;
     };
 
 } // namespace vkeng

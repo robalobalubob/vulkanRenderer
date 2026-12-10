@@ -372,6 +372,61 @@ namespace vkeng {
         return Result<std::shared_ptr<Image>>(imageObj);
     }
 
+    Result<std::shared_ptr<Image>> Image::createCube(VkDevice device, VmaAllocator allocator,
+                                                     uint32_t size, VkFormat format,
+                                                     VkImageUsageFlags usage, uint32_t mipLevels) {
+        mipLevels = std::max(mipLevels, 1u);
+
+        // A cube map is an ordinary 2D image with six layers. The flag below is
+        // what allows a CUBE view of it; without it only 2D / 2D_ARRAY views work.
+        VkImageCreateInfo imageInfo = {};
+        imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        imageInfo.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+        imageInfo.imageType = VK_IMAGE_TYPE_2D;
+        imageInfo.format = format;
+        imageInfo.extent = { size, size, 1 };
+        imageInfo.mipLevels = mipLevels;
+        imageInfo.arrayLayers = 6;
+        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage = usage;
+        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+        VmaAllocationCreateInfo allocInfo = {};
+        allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+
+        VkImage image;
+        VmaAllocation allocation;
+        VkResult result = vmaCreateImage(allocator, &imageInfo, &allocInfo, &image, &allocation, nullptr);
+        if (result != VK_SUCCESS) {
+            return Result<std::shared_ptr<Image>>(Error("Failed to create cube image", result));
+        }
+
+        VkImageViewCreateInfo viewInfo = {};
+        viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        viewInfo.image = image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+        viewInfo.format = format;
+        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        viewInfo.subresourceRange.baseMipLevel = 0;
+        viewInfo.subresourceRange.levelCount = mipLevels;
+        viewInfo.subresourceRange.baseArrayLayer = 0;
+        viewInfo.subresourceRange.layerCount = 6;
+
+        VkImageView imageView;
+        result = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
+        if (result != VK_SUCCESS) {
+            vmaDestroyImage(allocator, image, allocation);
+            return Result<std::shared_ptr<Image>>(Error("Failed to create cube image view", result));
+        }
+
+        auto imageObj = std::shared_ptr<Image>(new Image(device, allocator, image, allocation,
+                                                         imageView, size, size, format, mipLevels));
+        imageObj->m_arrayLayers = 6;
+        return Result<std::shared_ptr<Image>>(imageObj);
+    }
+
     /**
      * @brief Destructor that destroys the Vulkan image view, image, and frees its memory.
      */

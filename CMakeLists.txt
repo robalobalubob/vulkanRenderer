@@ -131,6 +131,7 @@ add_library(vulkan-engine STATIC
     src/rendering/PipelineManager.cpp
     src/rendering/RenderPass.cpp
     src/rendering/PostProcess.cpp
+    src/rendering/Environment.cpp
     src/rendering/Renderer.cpp
     src/rendering/ShadowPass.cpp
     src/rendering/Vertex.cpp

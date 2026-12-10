@@ -26,6 +26,7 @@
 #include "vulkan-engine/rendering/DescriptorSet.hpp"
 #include "vulkan-engine/rendering/ShadowPass.hpp"
 #include "vulkan-engine/rendering/PostProcess.hpp"
+#include "vulkan-engine/rendering/Environment.hpp"
 #include "vulkan-engine/rendering/Uniforms.hpp"
 #include "vulkan-engine/resources/Material.hpp"
 #include "vulkan-engine/core/MemoryManager.hpp"
@@ -225,8 +226,11 @@ namespace vkeng {
         /** @brief Creates the texture set that materials without their own draw with. */
         void createFallbackDescriptorSet();
 
-        /** @brief Creates the shadow map and its descriptor set (set 2). */
-        void createShadowResources();
+        /** @brief Creates the shadow map, the environment fallbacks and set 2, which holds both. */
+        void createLightingResources();
+
+        /** @brief Points set 2 at the shadow map and the environment's current images. */
+        void writeLightingDescriptors();
 
         /** @brief Creates the scene render pass with the current MSAA sample count. */
         void createSceneRenderPass();
@@ -349,8 +353,9 @@ namespace vkeng {
         std::vector<VkDescriptorSet> m_globalDescriptorSets;     ///< One set 0 per frame in flight
         std::vector<std::shared_ptr<Buffer>> m_uniformBuffers;   ///< One GlobalUbo buffer per frame in flight
         std::shared_ptr<DescriptorSetLayout> m_textureSetLayout; ///< Layout for per-material textures (set 1)
-        std::shared_ptr<DescriptorSetLayout> m_shadowSetLayout;  ///< Layout for the shadow map (set 2)
-        std::shared_ptr<DescriptorPool> m_materialDescriptorPool; ///< Pool for material, fallback and shadow sets
+        std::shared_ptr<DescriptorSetLayout> m_lightingSetLayout; ///< Layout for the shadow map and environment (set 2)
+        std::shared_ptr<DescriptorPool> m_materialDescriptorPool; ///< Pool for material and fallback sets
+        std::shared_ptr<DescriptorPool> m_lightingDescriptorPool; ///< Pool for set 2
 
         // ============================================================================
         // Material buffer
@@ -406,7 +411,14 @@ namespace vkeng {
         // ============================================================================
 
         std::unique_ptr<ShadowPass> m_shadowPass;          ///< Depth-only pass producing the shadow map
-        VkDescriptorSet m_shadowDescriptorSet = VK_NULL_HANDLE; ///< Shadow map descriptor set (set 2)
+        VkDescriptorSet m_lightingDescriptorSet = VK_NULL_HANDLE; ///< Shadow map and environment (set 2)
+
+        // ============================================================================
+        // Image-based lighting
+        // ============================================================================
+
+        std::unique_ptr<Environment> m_environment;  ///< Environment cubes and BRDF table (fallbacks until baked)
+        float m_iblIntensity = 0.0f;                 ///< Multiplier on environment lighting; 0 = flat ambient instead
         PipelineConfig m_shadowConfig{};                    ///< Pipeline config for shadow depth pass
         glm::mat4 m_lightSpaceMatrix{1.f};                 ///< Cached light-space VP matrix
         float m_shadowDistance = 0.0f;                     ///< 0 = camera far plane

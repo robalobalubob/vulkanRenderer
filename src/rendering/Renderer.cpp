@@ -59,7 +59,7 @@ Renderer::Renderer(IWindow* window, VulkanDevice& device, VulkanSwapChain& swapC
     createPipelineResources(shaders);
     createFrameResources();
     createFallbackDescriptorSet();
-    createShadowResources();
+    createLightingResources();
     createFramebuffers();    // HDR scene framebuffer and post-process targets
     createCommandBuffers();  // Command buffers for multi-frame rendering
     createSyncObjects();     // Synchronization primitives for frame coordination
@@ -95,10 +95,12 @@ Renderer::~Renderer() {
     destroyRenderFinishedSemaphores();
 
     m_shadowPass.reset();
+    m_environment.reset();
     m_pipelineManager.reset();
     m_materialDescriptorPool.reset();
+    m_lightingDescriptorPool.reset();
     m_textureSetLayout.reset();
-    m_shadowSetLayout.reset();
+    m_lightingSetLayout.reset();
 
     if (m_globalDescriptorPool != VK_NULL_HANDLE) {
         vkDestroyDescriptorPool(m_device.getDevice(), m_globalDescriptorPool, nullptr);
@@ -123,17 +125,25 @@ void Renderer::createPipelineResources(const ShaderPaths& shaders) {
     });
     m_materialDescriptorPool = DescriptorManager::get().createPool(32);
 
-    // Set 2: the shadow map, one comparison sampler
-    m_shadowSetLayout = DescriptorManager::get().createCombinedLayout({
-        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT},
+    // Set 2: what lights the scene besides the light list. The shadow map (a
+    // comparison sampler) and the environment's images for image-based
+    // lighting. Every binding always holds a valid image: the environment
+    // starts as 1x1 black fallbacks.
+    m_lightingSetLayout = DescriptorManager::get().createCombinedLayout({
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // shadow map
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // irradiance cube
+        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // prefiltered cube
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // BRDF LUT
+        {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // environment (skybox)
     });
+    m_lightingDescriptorPool = DescriptorManager::get().createPool(1);
 
     // Set 0: per-frame globals
     m_globalSetLayout = createGlobalSetLayout(m_device.getDevice());
 
     m_pipelineManager = std::make_unique<PipelineManager>(m_device.getDevice(), m_globalSetLayout,
                                                           m_textureSetLayout->getHandle(),
-                                                          m_shadowSetLayout->getHandle());
+                                                          m_lightingSetLayout->getHandle());
 
     m_defaultConfig.vertShaderPath = shaders.vertex;
     m_defaultConfig.fragShaderPath = shaders.fragment;
@@ -194,16 +204,24 @@ void Renderer::createFallbackDescriptorSet() {
     fallbackDescSet.update();
 }
 
-void Renderer::createShadowResources() {
+void Renderer::createLightingResources() {
     m_shadowPass = std::make_unique<ShadowPass>(m_device.getDevice(), m_device.getPhysicalDevice(), m_memoryManager);
+    m_environment = std::make_unique<Environment>(m_device, m_memoryManager);
 
-    auto setResult = m_materialDescriptorPool->allocateDescriptorSet(m_shadowSetLayout);
-    if (!setResult) throw std::runtime_error("Failed to allocate shadow descriptor set");
-    m_shadowDescriptorSet = setResult.getValue();
+    auto setResult = m_lightingDescriptorPool->allocateDescriptorSet(m_lightingSetLayout);
+    if (!setResult) throw std::runtime_error("Failed to allocate lighting descriptor set");
+    m_lightingDescriptorSet = setResult.getValue();
+    writeLightingDescriptors();
+}
 
-    DescriptorSet shadowDescSet(m_device.getDevice(), m_shadowDescriptorSet, m_shadowSetLayout);
-    shadowDescSet.writeImage(0, m_shadowPass->getDepthImage(), m_shadowPass->getSampler(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-    shadowDescSet.update();
+void Renderer::writeLightingDescriptors() {
+    DescriptorSet set(m_device.getDevice(), m_lightingDescriptorSet, m_lightingSetLayout);
+    set.writeImage(0, m_shadowPass->getDepthImage(), m_shadowPass->getSampler(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    set.writeImage(1, m_environment->irradianceMap(), m_environment->cubeSampler());
+    set.writeImage(2, m_environment->prefilteredMap(), m_environment->cubeSampler());
+    set.writeImage(3, m_environment->brdfLut(), m_environment->lutSampler());
+    set.writeImage(4, m_environment->environmentMap(), m_environment->cubeSampler());
+    set.update();
 }
 
 void Renderer::createMaterialDescriptors(Material& material) {
@@ -412,9 +430,9 @@ void Renderer::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t image
     VkPipelineLayout layout = m_pipelineManager->getLayout();
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &m_globalDescriptorSets[m_currentFrame], 0, nullptr);
 
-    // Bind shadow map descriptor set (set 2) if available
-    if (m_shadowPass && m_shadowDescriptorSet != VK_NULL_HANDLE) {
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1, &m_shadowDescriptorSet, 0, nullptr);
+    // Bind the shadow map and environment (set 2)
+    if (m_lightingDescriptorSet != VK_NULL_HANDLE) {
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1, &m_lightingDescriptorSet, 0, nullptr);
     }
 
     // Issue draw calls with correct pipeline binding
@@ -439,6 +457,12 @@ void Renderer::updateGlobalUbo(uint32_t currentImage, Camera& camera) {
     ubo.ambientColor = m_ambientColor;
     float shadowsEnabled = (m_shadowPass != nullptr) ? 1.0f : 0.0f;
     ubo.debugView = glm::vec4(static_cast<float>(m_debugShadingMode), shadowsEnabled, 0.0f, 0.0f);
+
+    // Environment lighting applies only once an environment is baked.
+    const bool ibl = m_environment && m_environment->isBaked() && m_iblIntensity > 0.0f;
+    ubo.iblParams = glm::vec4(ibl ? m_iblIntensity : 0.0f,
+                              m_environment ? m_environment->prefilteredMaxLod() : 0.0f,
+                              0.0f, 0.0f);
 
     // Collect lights from the scene graph into the UBO
     ubo.lightCount = static_cast<uint32_t>(m_collectedLights.size());
