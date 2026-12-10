@@ -80,6 +80,7 @@ namespace vkeng {
             std::filesystem::path shadowVertex;
             std::filesystem::path shadowFragment;
             PostProcess::ShaderPaths post;  ///< Fullscreen HDR/bloom/composite passes
+            Environment::ShaderPaths environment;  ///< Image-based lighting bake (compute)
         };
 
         // ============================================================================
@@ -150,6 +151,23 @@ namespace vkeng {
         void setShadowDistance(float distance) { m_shadowDistance = std::max(distance, 0.0f); }
         /** @brief Get the shadow distance; 0 means the camera's far plane. */
         float getShadowDistance() const { return m_shadowDistance; }
+
+        // ------------------------------------------------------------------
+        // Image-based lighting. Setting an environment bakes it (compute
+        // shaders, tens of milliseconds, the device is idled first), then lights
+        // Cook-Torrance materials with it in place of the flat ambient term.
+        // Blinn-Phong materials (RD scenes) keep the flat ambient.
+        // ------------------------------------------------------------------
+
+        /** @brief Light the scene with the procedural test sky. */
+        void setEnvironmentSky(const Environment::SkySettings& sky);
+        /** @brief Light the scene with one radiance from every direction (white furnace test). */
+        void setEnvironmentUniform(const glm::vec3& radiance);
+        /** @brief Light the scene with an equirectangular HDR image (.hdr). The old environment stays on failure. */
+        Result<void> setEnvironmentFromFile(const std::filesystem::path& path, float intensity = 1.0f);
+        /** @brief Multiplier on environment lighting (default 1; 0 falls back to the flat ambient). */
+        void setIblIntensity(float intensity) { m_iblIntensity = std::max(intensity, 0.0f); }
+        float getIblIntensity() const { return m_iblIntensity; }
 
         /** @brief Exposure multiplier applied before tone mapping (1.0 = unchanged). */
         void setExposure(float exposure) { m_postProcess->setExposure(exposure); }
@@ -418,7 +436,11 @@ namespace vkeng {
         // ============================================================================
 
         std::unique_ptr<Environment> m_environment;  ///< Environment cubes and BRDF table (fallbacks until baked)
-        float m_iblIntensity = 0.0f;                 ///< Multiplier on environment lighting; 0 = flat ambient instead
+        Environment::ShaderPaths m_environmentShaders;  ///< Bake shaders, kept from the constructor's ShaderPaths
+        float m_iblIntensity = 1.0f;                 ///< Multiplier on environment lighting; 0 = flat ambient instead
+
+        /** @brief Shared tail of the setEnvironment* calls: idle, bake, rewrite set 2. */
+        void bakeEnvironment(const std::function<void(Environment&)>& bake);
         PipelineConfig m_shadowConfig{};                    ///< Pipeline config for shadow depth pass
         glm::mat4 m_lightSpaceMatrix{1.f};                 ///< Cached light-space VP matrix
         float m_shadowDistance = 0.0f;                     ///< 0 = camera far plane

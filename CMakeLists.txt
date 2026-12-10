@@ -29,12 +29,14 @@ set(VKENG_ASSET_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/assets")
 file(MAKE_DIRECTORY "${VKENG_SHADER_OUTPUT_DIR}")
 file(MAKE_DIRECTORY "${VKENG_ASSET_OUTPUT_DIR}")
 
+# Extra arguments after output_file are files the shader #includes, so that
+# editing one of them recompiles the shader.
 function(vkeng_compile_shader source_file output_file)
     add_custom_command(
         OUTPUT "${output_file}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${VKENG_SHADER_OUTPUT_DIR}"
         COMMAND "${GLSLC_EXECUTABLE}" "${source_file}" -o "${output_file}"
-        DEPENDS "${source_file}"
+        DEPENDS "${source_file}" ${ARGN}
         COMMENT "Compiling shader ${source_file}"
         VERBATIM)
 endfunction()
@@ -62,6 +64,11 @@ vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/fullscreen.vert" "${VK
 vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/bloom_down.frag" "${VKENG_SHADER_OUTPUT_DIR}/bloom_down_frag.spv")
 vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/bloom_up.frag" "${VKENG_SHADER_OUTPUT_DIR}/bloom_up_frag.spv")
 vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/composite.frag" "${VKENG_SHADER_OUTPUT_DIR}/composite_frag.spv")
+set(VKENG_IBL_COMMON "${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_common.glsl")
+vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_source.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_source_comp.spv" "${VKENG_IBL_COMMON}")
+vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_irradiance.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_irradiance_comp.spv" "${VKENG_IBL_COMMON}")
+vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_prefilter.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_prefilter_comp.spv" "${VKENG_IBL_COMMON}")
+vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_brdf_lut.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_brdf_lut_comp.spv" "${VKENG_IBL_COMMON}")
 
 add_custom_target(compile_shaders
     DEPENDS
@@ -72,7 +79,11 @@ add_custom_target(compile_shaders
         "${VKENG_SHADER_OUTPUT_DIR}/fullscreen_vert.spv"
         "${VKENG_SHADER_OUTPUT_DIR}/bloom_down_frag.spv"
         "${VKENG_SHADER_OUTPUT_DIR}/bloom_up_frag.spv"
-        "${VKENG_SHADER_OUTPUT_DIR}/composite_frag.spv")
+        "${VKENG_SHADER_OUTPUT_DIR}/composite_frag.spv"
+        "${VKENG_SHADER_OUTPUT_DIR}/ibl_source_comp.spv"
+        "${VKENG_SHADER_OUTPUT_DIR}/ibl_irradiance_comp.spv"
+        "${VKENG_SHADER_OUTPUT_DIR}/ibl_prefilter_comp.spv"
+        "${VKENG_SHADER_OUTPUT_DIR}/ibl_brdf_lut_comp.spv")
 
 file(GLOB_RECURSE VKENG_ASSET_SOURCES
     CONFIGURE_DEPENDS
@@ -264,3 +275,19 @@ vkeng_add_render_test(gltf_scene model_viewer gltf/test_scene.glb "")
 # MSAA off: keeps the single-sample scene pass covered. Lines, points and
 # wireframe make coverage.rd the scene where MSAA changes the most.
 vkeng_add_render_test(coverage_no_msaa rd_viewer rd/coverage.rd 0 --msaa 1)
+
+# White furnace: white spheres in a uniform environment, with no lights, must
+# reflect what an independent integration of the BRDF says they reflect
+# (tools/furnace_check.py). This checks image-based lighting for correctness,
+# where a golden only checks for change. Needs Python 3; skipped without it.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME ibl_furnace
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/furnace_check.py"
+            --viewer "$<TARGET_FILE:model_viewer>"
+            --scene "${CMAKE_CURRENT_SOURCE_DIR}/assets/cube.obj"
+            --out-dir "${CMAKE_CURRENT_BINARY_DIR}/test_output/$<CONFIG>")
+    set_tests_properties(ibl_furnace PROPERTIES RESOURCE_LOCK gpu_window TIMEOUT 120)
+else()
+    message(STATUS "Python 3 not found: the ibl_furnace test is skipped")
+endif()

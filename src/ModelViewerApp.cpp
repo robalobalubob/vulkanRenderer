@@ -145,7 +145,13 @@ void ModelViewerApp::initScene() {
         // after tone mapping, hiding its faint white highlights and Fresnel rims.
         sunLight->setIntensity(0.6f);
     }
-    rootNode_->addChild(sunNode);
+    if (!furnaceMode()) {
+        rootNode_->addChild(sunNode);   // the furnace test has no lights at all
+    }
+
+    // The light shines along its node's -Z; the sky's sun sits the other way.
+    const glm::vec3 lightDirection = glm::normalize(sunNode->getTransform().getRotation() * glm::vec3(0.0f, 0.0f, -1.0f));
+    setupEnvironment(-lightDirection);
 
     layoutComparisonScene();
     setDebugShadingMode(debugShadingMode_);
@@ -369,7 +375,9 @@ void ModelViewerApp::addMaterialGrid() {
     modelNode_->setActive(false);
     if (referenceNode_) referenceNode_->setActive(false);   // absent in glTF mode
 
-    const glm::vec4 gold(1.0f, 0.766f, 0.336f, 1.0f);
+    // In the furnace test the spheres are white, so each one's brightness
+    // against the background is its total reflectance.
+    const glm::vec4 gold = furnaceMode() ? glm::vec4(1.0f) : glm::vec4(1.0f, 0.766f, 0.336f, 1.0f);
     auto sphereMesh = PrimitiveFactory::createUvSphere(memoryManager_, 1.0f, 48, 96);
     materialGridNode_ = std::make_shared<SceneNode>("MaterialGrid");
 
@@ -400,7 +408,7 @@ void ModelViewerApp::addMaterialGrid() {
     // dim next to the sun (1.35) but enough for a visible highlight.
     const glm::vec3 lightPositions[] = {{-6.0f, 5.0f, 8.0f}, {7.0f, -2.0f, 7.0f}};
     const float lightIntensities[] = {20.0f, 12.0f};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < (furnaceMode() ? 0 : 2); ++i) {
         auto lightNode = std::make_shared<SceneNode>("GridLight" + std::to_string(i));
         lightNode->getTransform().setPosition(lightPositions[i]);
         auto light = lightNode->addComponent<Light>();
@@ -418,6 +426,30 @@ void ModelViewerApp::addMaterialGrid() {
 // ============================================================================
 // Checker floor (texture filtering test)
 // ============================================================================
+
+void ModelViewerApp::setupEnvironment(const glm::vec3& towardSun) {
+    const std::string& environment = config_.viewer.environment;
+    if (environment.empty()) {
+        return;
+    }
+    if (environment == "sky") {
+        Environment::SkySettings sky;
+        sky.sunDirection = towardSun;
+        renderer_->setEnvironmentSky(sky);
+    } else if (environment == "furnace") {
+        // Radiance 0.5 tone-maps to mid-grey, away from both ends of the 8-bit
+        // range, so a capture can be inverse-tone-mapped and measured
+        // (tools/furnace_check.py). Bloom off: it would blur the measurement.
+        renderer_->setEnvironmentUniform(glm::vec3(0.5f));
+        renderer_->setBloomStrength(0.0f);
+    } else {
+        auto result = renderer_->setEnvironmentFromFile(environment);
+        if (!result) {
+            throw std::runtime_error(result.getError().message);
+        }
+    }
+    LOG_INFO(GENERAL, "Image-based lighting: {}", environment);
+}
 
 void ModelViewerApp::addCheckerFloor() {
     // A large floor seen at a grazing angle is the classic texture-filtering

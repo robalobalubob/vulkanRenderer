@@ -115,6 +115,8 @@ Renderer::~Renderer() {
 // ============================================================================
 
 void Renderer::createPipelineResources(const ShaderPaths& shaders) {
+    m_environmentShaders = shaders.environment;
+
     // Set 1: per-material textures, plus the pool their sets come from
     m_textureSetLayout = DescriptorManager::get().createCombinedLayout({
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT}, // baseColor
@@ -206,12 +208,34 @@ void Renderer::createFallbackDescriptorSet() {
 
 void Renderer::createLightingResources() {
     m_shadowPass = std::make_unique<ShadowPass>(m_device.getDevice(), m_device.getPhysicalDevice(), m_memoryManager);
-    m_environment = std::make_unique<Environment>(m_device, m_memoryManager);
+    m_environment = std::make_unique<Environment>(m_device, m_memoryManager, m_environmentShaders);
 
     auto setResult = m_lightingDescriptorPool->allocateDescriptorSet(m_lightingSetLayout);
     if (!setResult) throw std::runtime_error("Failed to allocate lighting descriptor set");
     m_lightingDescriptorSet = setResult.getValue();
     writeLightingDescriptors();
+}
+
+void Renderer::bakeEnvironment(const std::function<void(Environment&)>& bake) {
+    // Frames in flight read the environment's images and set 2: finish them
+    // before the bake overwrites the images and set 2 is rewritten.
+    vkDeviceWaitIdle(m_device.getDevice());
+    bake(*m_environment);
+    writeLightingDescriptors();
+}
+
+void Renderer::setEnvironmentSky(const Environment::SkySettings& sky) {
+    bakeEnvironment([&](Environment& env) { env.bakeSky(sky); });
+}
+
+void Renderer::setEnvironmentUniform(const glm::vec3& radiance) {
+    bakeEnvironment([&](Environment& env) { env.bakeUniform(radiance); });
+}
+
+Result<void> Renderer::setEnvironmentFromFile(const std::filesystem::path& path, float intensity) {
+    Result<void> result;
+    bakeEnvironment([&](Environment& env) { result = env.bakeEquirect(path, intensity); });
+    return result;
 }
 
 void Renderer::writeLightingDescriptors() {

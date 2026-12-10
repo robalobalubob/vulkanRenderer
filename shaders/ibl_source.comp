@@ -1,0 +1,80 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "ibl_common.glsl"
+
+// Fills mip 0 of the environment cube from one of three sources:
+//   mode 0: a procedural sky (sky gradient, sun glow, checkered ground)
+//   mode 1: one radiance in every direction (the "white furnace" test)
+//   mode 2: an equirectangular (latitude-longitude) image, e.g. an .hdr file
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D equirect;   // mode 2 only
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2DArray outCube;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // mode 0: xyz = direction toward the sun, w = sky intensity
+              // mode 1: rgb = radiance
+              // mode 2: w = intensity
+    vec4 b;   // x = mode
+} p;
+
+// The test sky is asymmetric on every axis on purpose: a face written to the
+// wrong layer, a mirrored axis or a flipped lookup anywhere in the pipeline
+// moves a tint, the sun or the horizon, and the images show it.
+vec3 proceduralSky(vec3 d, vec3 sun) {
+    if (d.y >= 0.0) {
+        float up = d.y;
+        vec3 zenith = vec3(0.10, 0.22, 0.60);
+        vec3 horizon = vec3(0.55, 0.62, 0.70);
+        vec3 col = mix(horizon, zenith, pow(up, 0.45));
+        // Warm toward +X, cool toward -X; greener toward +Z.
+        col *= vec3(1.0) + 0.35 * d.x * vec3(0.6, 0.15, -0.45)
+                         + 0.25 * d.z * vec3(-0.3, 0.35, -0.2);
+        // Haze just above the horizon.
+        col += vec3(0.35, 0.33, 0.30) * exp(-up * 18.0);
+        // Sun: a broad glow, a tighter halo and a small disk (about 1.4 degrees
+        // across, roughly three times the real sun, so it covers a few texels). The scene's directional light carries the sun's direct
+        // light; the disk is here so mirror-like surfaces reflect a sun where
+        // the light comes from.
+        float cs = max(dot(d, sun), 0.0);
+        col += vec3(1.0, 0.85, 0.6) * (0.6 * pow(cs, 16.0) + 2.0 * pow(cs, 400.0));
+        if (cs > 0.99993) col += vec3(20.0, 18.0, 15.0);
+        return col;
+    }
+    // Ground: a checker on a plane one unit below the viewer, fading into
+    // haze toward the horizon (where the squares would shrink below a texel).
+    float down = -d.y;
+    vec2 q = d.xz / down * 2.0;
+    float check = mod(floor(q.x) + floor(q.y), 2.0);
+    vec3 ground = mix(vec3(0.07, 0.06, 0.05), vec3(0.20, 0.17, 0.13), check);
+    // Darker toward -Z, so the ground's two horizontal axes differ too.
+    ground *= 1.0 + 0.4 * d.z;
+    vec3 haze = vec3(0.30, 0.31, 0.32);
+    return mix(haze, ground, smoothstep(0.0, 0.25, down));
+}
+
+// Equirectangular convention: u = 0.5 looks along -Z (the camera's default
+// forward), u grows toward +X; v = 0 is straight up. tools/make_test_hdr.py
+// writes files with this convention.
+vec2 equirectUv(vec3 d) {
+    float u = 0.5 + atan(d.x, -d.z) / (2.0 * PI);
+    float v = acos(clamp(d.y, -1.0, 1.0)) / PI;
+    return vec2(u, v);
+}
+
+void main() {
+    uint size = uint(imageSize(outCube).x);
+    if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size) return;
+    vec3 d = cubeDirection(gl_GlobalInvocationID, float(size));
+
+    vec3 radiance;
+    if (p.b.x < 0.5) {
+        radiance = proceduralSky(d, normalize(p.a.xyz)) * p.a.w;
+    } else if (p.b.x < 1.5) {
+        radiance = p.a.rgb;
+    } else {
+        radiance = textureLod(equirect, equirectUv(d), 0.0).rgb * p.a.w;
+    }
+    imageStore(outCube, ivec3(gl_GlobalInvocationID), vec4(radiance, 1.0));
+}

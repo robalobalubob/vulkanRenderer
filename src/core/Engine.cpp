@@ -162,6 +162,10 @@ namespace vkeng {
         shaders.post.bloomDownFragment = resolveShaderPath("", "bloom_down_frag.spv");
         shaders.post.bloomUpFragment = resolveShaderPath("", "bloom_up_frag.spv");
         shaders.post.compositeFragment = resolveShaderPath("", "composite_frag.spv");
+        shaders.environment.source = resolveShaderPath("", "ibl_source_comp.spv");
+        shaders.environment.irradiance = resolveShaderPath("", "ibl_irradiance_comp.spv");
+        shaders.environment.prefilter = resolveShaderPath("", "ibl_prefilter_comp.spv");
+        shaders.environment.brdfLut = resolveShaderPath("", "ibl_brdf_lut_comp.spv");
 
         Material::FallbackTextures fallbacks{fallbackTexture_, fallbackNormalTexture_, fallbackMRTexture_};
         renderer_ = std::make_unique<Renderer>(window_.get(), *device_, *swapChain_, memoryManager_, shaders, fallbacks,

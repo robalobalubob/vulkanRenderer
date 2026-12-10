@@ -165,6 +165,14 @@ vec3 fresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+// Fresnel for light arriving from the whole hemisphere (Lagarde 2011): a rough
+// surface's microfacets face many ways, so its grazing-angle reflectance never
+// reaches 1. Used for environment lighting only, where there is no single
+// half vector to evaluate Fresnel at.
+vec3 fresnelSchlickRoughness(float NdotV, vec3 F0, float roughness) {
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
+}
+
 vec3 getNormal(float normalScale) {
     vec3 N = normalize(fragWorldNormal);
     vec3 T = normalize(fragWorldTangent);
@@ -271,11 +279,29 @@ void main() {
     float alphaRoughness = perceptualRoughness * perceptualRoughness;
     float NdotV = max(dot(normal, viewDir), 1e-4);
 
-    // Ambient: a flat fill light on the diffuse body. There is no environment
-    // lighting yet, so metals (no diffuse) get no ambient and look dark away
-    // from their highlights. That is expected until image-based lighting exists.
-    vec3 ambient = ubo.ambientColor.rgb * effectiveDiffuseColor;
-    ambient = mix(ambient, ambient * occlusion, occlusionStrength);
+    vec3 ambient;
+    if (cookTorrance && ubo.iblParams.x > 0.0) {
+        // Image-based lighting, split sum (see Environment.hpp). The maps hold
+        // radiance, so no pi appears: a white Lambertian surface under a uniform
+        // environment of radiance L reflects exactly L.
+        vec3 F = fresnelSchlickRoughness(NdotV, F0, perceptualRoughness);
+        vec3 kD = vec3(1.0) - F;   // what the surface does not reflect is diffused
+        vec3 diffuse = kD * effectiveDiffuseColor * texture(texIrradiance, normal).rgb;
+
+        vec3 R = reflect(-viewDir, normal);
+        vec3 prefiltered = textureLod(texPrefiltered, R, perceptualRoughness * ubo.iblParams.y).rgb;
+        vec2 envBrdf = texture(texBrdfLut, vec2(NdotV, perceptualRoughness)).rg;
+        vec3 specular = prefiltered * (F0 * envBrdf.x + envBrdf.y);
+
+        // Occlusion darkens both: a crevice hides the sky from reflections too.
+        ambient = (diffuse + specular) * ubo.iblParams.x;
+        ambient = mix(ambient, ambient * occlusion, occlusionStrength);
+    } else {
+        // Flat ambient: a fill light on the diffuse body only, so metals (no
+        // diffuse) get none and look dark away from their highlights.
+        ambient = ubo.ambientColor.rgb * effectiveDiffuseColor;
+        ambient = mix(ambient, ambient * occlusion, occlusionStrength);
+    }
     vec3 lighting = ambient;
 
     // Compute shadow factor once (applies to first directional light)

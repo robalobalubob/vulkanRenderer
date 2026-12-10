@@ -24,13 +24,15 @@ int main(int argc, char** argv) {
             config.viewer.checkerFloor = true;
         } else if (arg == "--material-grid") {
             config.viewer.materialGrid = true;
+        } else if (arg == "--env" && i + 1 < argc) {
+            config.viewer.environment = argv[++i];
         } else if (arg == "--msaa" && i + 1 < argc) {
             const int samples = std::atoi(argv[++i]);
             if (samples > 0) {
                 config.render.msaaSamples = static_cast<uint32_t>(samples);
             }
         } else if (arg.rfind("--", 0) == 0) {
-            std::fprintf(stderr, "Usage: model_viewer [model.obj|scene.gltf|scene.glb] [--checker-floor] [--material-grid] [--msaa <n>] [--capture <out.ppm>]\n");
+            std::fprintf(stderr, "Usage: model_viewer [model.obj|scene.gltf|scene.glb] [--checker-floor] [--material-grid] [--env sky|furnace|<file.hdr>] [--msaa <n>] [--capture <out.ppm>]\n");
             return EXIT_FAILURE;
         } else {
             config.viewer.modelPath = arg;

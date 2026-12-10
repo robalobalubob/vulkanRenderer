@@ -1,0 +1,64 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "ibl_common.glsl"
+
+// First half of the specular split sum: the environment averaged over the
+// GGX lobe of one roughness, written to one mip of the prefiltered cube.
+//
+// The lobe's shape depends on the view direction, which a cube indexed only
+// by direction cannot store. The split-sum approximation assumes N = V = R
+// (looking straight at the surface), which keeps the lobe round. That loses
+// the stretched reflections seen at grazing angles: an accepted error.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform samplerCube envMap;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2DArray outCube;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // x = perceptual roughness, y = environment face size (mip 0), z = sample count
+    vec4 b;
+} p;
+
+void main() {
+    uint size = uint(imageSize(outCube).x);
+    if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size) return;
+    vec3 N = cubeDirection(gl_GlobalInvocationID, float(size));
+    float envSize = p.a.y;
+
+    float roughness = p.a.x;
+    if (roughness <= 0.0) {
+        // A perfect mirror reflects the environment itself. Read the mip whose
+        // resolution matches this face, so the copy does not alias.
+        float lod = log2(envSize / float(size));
+        imageStore(outCube, ivec3(gl_GlobalInvocationID), vec4(textureLod(envMap, N, lod).rgb, 1.0));
+        return;
+    }
+
+    float alpha = roughness * roughness;
+    vec3 V = N;
+    mat3 toWorld = basisAround(N);
+    uint n = uint(p.a.z);
+    float texelSolidAngle = cubeTexelSolidAngle(envSize);
+
+    vec3 sum = vec3(0.0);
+    float weight = 0.0;
+    for (uint i = 0u; i < n; ++i) {
+        vec3 H = toWorld * importanceSampleGGX(hammersley(i, n), alpha);
+        vec3 L = 2.0 * dot(V, H) * H - V;   // reflect V about the microfacet normal
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0) continue;
+
+        // pdf of L = D(H) * NdotH / (4 * VdotH), which is D / 4 when N = V.
+        float NdotH = max(dot(N, H), 0.0);
+        float pdf = max(distributionGGX(NdotH, alpha) * 0.25, 1e-6);
+        float sampleSolidAngle = 1.0 / (float(n) * pdf);
+        float lod = max(0.5 * log2(sampleSolidAngle / texelSolidAngle) + 1.0, 0.0);
+
+        // Weighting by N.L (Karis 2013) is not part of the integral, but it
+        // matches reference renders better than a plain average.
+        sum += textureLod(envMap, L, lod).rgb * NdotL;
+        weight += NdotL;
+    }
+    imageStore(outCube, ivec3(gl_GlobalInvocationID), vec4(sum / max(weight, 1e-6), 1.0));
+}

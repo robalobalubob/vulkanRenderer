@@ -43,6 +43,10 @@ private:
     void logViewerControls() const;
     void addCheckerFloor();
     void addMaterialGrid();
+    /** @brief Bakes config_.viewer.environment (sky, furnace or an .hdr path), if set. */
+    void setupEnvironment(const glm::vec3& towardSun);
+    /** @brief True for the white furnace test: uniform environment, no lights, white grid. */
+    bool furnaceMode() const { return config_.viewer.environment == "furnace"; }
 
     std::shared_ptr<Mesh> loadedMesh_{};
     std::shared_ptr<Mesh> referenceMesh_{};

@@ -1,0 +1,49 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "ibl_common.glsl"
+
+// Diffuse part of the split sum. For each normal N, store
+//
+//   E(N) / pi = (1/pi) * integral over the hemisphere of L(w) cos(theta) dw
+//
+// which is what a white Lambertian surface facing N reflects. Sampling w with
+// probability cos(theta) / pi makes the estimator just the average of L over
+// the samples: the cosine and the 1/pi cancel against the probability.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform samplerCube envMap;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2DArray outCube;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // x = environment face size (mip 0), y = sample count
+    vec4 b;
+} p;
+
+void main() {
+    uint size = uint(imageSize(outCube).x);
+    if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size) return;
+    vec3 N = cubeDirection(gl_GlobalInvocationID, float(size));
+    mat3 toWorld = basisAround(N);
+
+    uint n = uint(p.a.y);
+    float texelSolidAngle = cubeTexelSolidAngle(p.a.x);
+    vec3 sum = vec3(0.0);
+    for (uint i = 0u; i < n; ++i) {
+        vec2 xi = hammersley(i, n);
+        float phi = 2.0 * PI * xi.x;
+        float cosTheta = sqrt(1.0 - xi.y);
+        float sinTheta = sqrt(xi.y);
+        vec3 L = toWorld * vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+
+        // Filtered importance sampling (Colbert & Krivanek, GPU Gems 3 ch. 20):
+        // each sample stands for a patch of solid angle 1 / (n * pdf), so read
+        // the environment at the mip whose texels are that big. Few samples
+        // then average a wide area instead of picking out single bright texels.
+        float pdf = max(cosTheta / PI, 1e-4);
+        float sampleSolidAngle = 1.0 / (float(n) * pdf);
+        float lod = max(0.5 * log2(sampleSolidAngle / texelSolidAngle) + 1.0, 0.0);
+        sum += textureLod(envMap, L, lod).rgb;
+    }
+    imageStore(outCube, ivec3(gl_GlobalInvocationID), vec4(sum / float(n), 1.0));
+}

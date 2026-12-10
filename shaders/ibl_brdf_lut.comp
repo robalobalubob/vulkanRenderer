@@ -1,0 +1,64 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "ibl_common.glsl"
+
+// Second half of the specular split sum. With Schlick's Fresnel,
+// F = F0 + (1 - F0) * (1 - V.H)^5, the specular integral of a uniform white
+// environment splits into F0 * A + B, where A and B depend only on N.V and
+// roughness. This table stores them: u = N.V, v = perceptual roughness,
+// r = A, g = B. It does not depend on the environment, so it is baked once.
+//
+// Geometry term: Smith with Schlick-GGX, k = alpha / 2, the remapping Karis
+// (2013) gives for image-based lighting. (shader.frag's analytic lights use
+// k = (roughness + 1)^2 / 8, which is meant for point lights only.)
+//
+// Written as rgba16f: a two-channel storage image would need the optional
+// shaderStorageImageExtendedFormats feature, which this device code does not
+// enable.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D outLut;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // y = sample count
+    vec4 b;
+} p;
+
+float geometrySchlickGGX(float NdotX, float k) {
+    return NdotX / (NdotX * (1.0 - k) + k);
+}
+
+void main() {
+    ivec2 size = imageSize(outLut);
+    if (gl_GlobalInvocationID.x >= uint(size.x) || gl_GlobalInvocationID.y >= uint(size.y)) return;
+    // Texel centres, so the shader's bilinear lookup at (N.V, roughness)
+    // lands on exactly these values.
+    float NdotV = (float(gl_GlobalInvocationID.x) + 0.5) / float(size.x);
+    float roughness = (float(gl_GlobalInvocationID.y) + 0.5) / float(size.y);
+    float alpha = roughness * roughness;
+    float k = alpha * 0.5;
+
+    // Work in tangent space: N = +Z, V in the XZ plane.
+    vec3 V = vec3(sqrt(1.0 - NdotV * NdotV), 0.0, NdotV);
+    uint n = uint(p.a.y);
+    float A = 0.0;
+    float B = 0.0;
+    for (uint i = 0u; i < n; ++i) {
+        vec3 H = importanceSampleGGX(hammersley(i, n), alpha);
+        vec3 L = 2.0 * dot(V, H) * H - V;
+        float NdotL = L.z;
+        if (NdotL <= 0.0) continue;
+        float NdotH = max(H.z, 0.0);
+        float VdotH = max(dot(V, H), 0.0);
+
+        // With H drawn with pdf D * NdotH and L = reflect(V, H), the BRDF times
+        // N.L divided by the pdf of L simplifies to G * VdotH / (NdotH * NdotV).
+        float G = geometrySchlickGGX(NdotV, k) * geometrySchlickGGX(NdotL, k);
+        float Gvis = G * VdotH / max(NdotH * NdotV, 1e-6);
+        float Fc = pow(1.0 - VdotH, 5.0);
+        A += (1.0 - Fc) * Gvis;
+        B += Fc * Gvis;
+    }
+    imageStore(outLut, ivec2(gl_GlobalInvocationID.xy), vec4(A / float(n), B / float(n), 0.0, 1.0));
+}

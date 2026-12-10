@@ -58,6 +58,10 @@ namespace vkeng {
             std::string modelPath = "cube.obj";     ///< Startup model path; relative paths prefer staged assets
             bool checkerFloor = false;              ///< Add a large checkerboard floor (texture filtering test)
             bool materialGrid = false;              ///< Show a metallic x roughness sphere grid instead of the model (PBR test)
+            /// Image-based lighting: "" (none, flat ambient), "sky" (procedural test sky),
+            /// "furnace" (uniform white environment, no lights, white grid: an energy test),
+            /// or a path to an equirectangular .hdr image
+            std::string environment;
         } viewer;
     };
 
