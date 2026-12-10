@@ -1,0 +1,2 @@
+# Golden images are binary PPMs: never convert line endings or diff them as text.
+*.ppm binary
