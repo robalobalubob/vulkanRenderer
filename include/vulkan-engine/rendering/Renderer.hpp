@@ -79,6 +79,8 @@ namespace vkeng {
             std::filesystem::path fragment;
             std::filesystem::path shadowVertex;
             std::filesystem::path shadowFragment;
+            std::filesystem::path skyboxVertex;    ///< Environment drawn behind the scene
+            std::filesystem::path skyboxFragment;
             PostProcess::ShaderPaths post;  ///< Fullscreen HDR/bloom/composite passes
             Environment::ShaderPaths environment;  ///< Image-based lighting bake (compute)
         };
@@ -168,6 +170,8 @@ namespace vkeng {
         /** @brief Multiplier on environment lighting (default 1; 0 falls back to the flat ambient). */
         void setIblIntensity(float intensity) { m_iblIntensity = std::max(intensity, 0.0f); }
         float getIblIntensity() const { return m_iblIntensity; }
+        /** @brief Draw the environment behind the scene (default on; needs a baked environment). */
+        void setSkyboxVisible(bool visible) { m_skyboxVisible = visible; }
 
         /** @brief Exposure multiplier applied before tone mapping (1.0 = unchanged). */
         void setExposure(float exposure) { m_postProcess->setExposure(exposure); }
@@ -438,6 +442,17 @@ namespace vkeng {
         std::unique_ptr<Environment> m_environment;  ///< Environment cubes and BRDF table (fallbacks until baked)
         Environment::ShaderPaths m_environmentShaders;  ///< Bake shaders, kept from the constructor's ShaderPaths
         float m_iblIntensity = 1.0f;                 ///< Multiplier on environment lighting; 0 = flat ambient instead
+
+        // Skybox: a fullscreen triangle drawn between the opaque and transparent
+        // draws. Its pipeline is built on first use and dropped wherever the
+        // scene pipelines are (the render pass it was built for is replaced).
+        std::filesystem::path m_skyboxVertexShader;
+        std::filesystem::path m_skyboxFragmentShader;
+        VkPipeline m_skyboxPipeline = VK_NULL_HANDLE;
+        bool m_skyboxVisible = true;
+        void recordSkybox(VkCommandBuffer commandBuffer);
+        void createSkyboxPipeline();
+        void destroySkyboxPipeline();
 
         /** @brief Shared tail of the setEnvironment* calls: idle, bake, rewrite set 2. */
         void bakeEnvironment(const std::function<void(Environment&)>& bake);

@@ -6,6 +6,7 @@
 #include "vulkan-engine/rendering/PostProcess.hpp"
 #include "vulkan-engine/core/MemoryManager.hpp"
 #include "vulkan-engine/core/Logger.hpp"
+#include "vulkan-engine/rendering/ShaderModule.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,31 +31,6 @@ struct CompositeParams {
     float bloomStrength;
     float bloomScale;
 };
-
-std::vector<char> readSpirv(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        throw std::runtime_error("Failed to open shader: " + path.string());
-    }
-    const size_t size = static_cast<size_t>(file.tellg());
-    std::vector<char> code(size);
-    file.seekg(0);
-    file.read(code.data(), static_cast<std::streamsize>(size));
-    return code;
-}
-
-VkShaderModule createModule(VkDevice device, const std::filesystem::path& path) {
-    const auto code = readSpirv(path);
-    VkShaderModuleCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    info.codeSize = code.size();
-    info.pCode = reinterpret_cast<const uint32_t*>(code.data());
-    VkShaderModule module = VK_NULL_HANDLE;
-    if (vkCreateShaderModule(device, &info, nullptr, &module) != VK_SUCCESS) {
-        throw std::runtime_error("Failed to create shader module: " + path.string());
-    }
-    return module;
-}
 
 } // namespace
 
@@ -306,10 +282,10 @@ VkPipeline PostProcess::createFullscreenPipeline(VkRenderPass renderPass, VkPipe
 }
 
 void PostProcess::createPipelines(const ShaderPaths& shaders) {
-    VkShaderModule vert = createModule(m_device, shaders.fullscreenVertex);
-    VkShaderModule down = createModule(m_device, shaders.bloomDownFragment);
-    VkShaderModule up = createModule(m_device, shaders.bloomUpFragment);
-    VkShaderModule composite = createModule(m_device, shaders.compositeFragment);
+    VkShaderModule vert = loadShaderModule(m_device, shaders.fullscreenVertex);
+    VkShaderModule down = loadShaderModule(m_device, shaders.bloomDownFragment);
+    VkShaderModule up = loadShaderModule(m_device, shaders.bloomUpFragment);
+    VkShaderModule composite = loadShaderModule(m_device, shaders.compositeFragment);
 
     m_downPipeline = createFullscreenPipeline(m_bloomDownPass, m_bloomPipelineLayout, vert, down, false);
     m_upPipeline = createFullscreenPipeline(m_bloomUpPass, m_bloomPipelineLayout, vert, up, true);

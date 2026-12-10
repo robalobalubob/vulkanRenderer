@@ -219,6 +219,10 @@ void ModelViewerApp::configureCameraForScene(const glm::vec3& sceneCenter, float
     camera_->setPosition(sceneCenter + glm::vec3(framedDistance, framedDistance * 0.35f, framedDistance));
     camera_->lookAt(sceneCenter);
 
+    if (config_.viewer.overrideView) {
+        yawDegrees = config_.viewer.viewYaw;
+        pitchDegrees = config_.viewer.viewPitch;
+    }
     orbitController_ = std::make_shared<OrbitCameraController>(*camera_, *inputManager_, sceneCenter);
     orbitController_->setHomeView(sceneCenter, framedDistance, yawDegrees, pitchDegrees);
     orbitController_->reset();
@@ -448,6 +452,7 @@ void ModelViewerApp::setupEnvironment(const glm::vec3& towardSun) {
             throw std::runtime_error(result.getError().message);
         }
     }
+    renderer_->setSkyboxVisible(config_.viewer.skybox);
     LOG_INFO(GENERAL, "Image-based lighting: {}", environment);
 }
 

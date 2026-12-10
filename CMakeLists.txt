@@ -69,6 +69,8 @@ vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_source.comp" "${VK
 vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_irradiance.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_irradiance_comp.spv" "${VKENG_IBL_COMMON}")
 vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_prefilter.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_prefilter_comp.spv" "${VKENG_IBL_COMMON}")
 vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/ibl_brdf_lut.comp" "${VKENG_SHADER_OUTPUT_DIR}/ibl_brdf_lut_comp.spv" "${VKENG_IBL_COMMON}")
+vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox.vert" "${VKENG_SHADER_OUTPUT_DIR}/skybox_vert.spv")
+vkeng_compile_shader("${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox.frag" "${VKENG_SHADER_OUTPUT_DIR}/skybox_frag.spv")
 
 add_custom_target(compile_shaders
     DEPENDS
@@ -83,7 +85,9 @@ add_custom_target(compile_shaders
         "${VKENG_SHADER_OUTPUT_DIR}/ibl_source_comp.spv"
         "${VKENG_SHADER_OUTPUT_DIR}/ibl_irradiance_comp.spv"
         "${VKENG_SHADER_OUTPUT_DIR}/ibl_prefilter_comp.spv"
-        "${VKENG_SHADER_OUTPUT_DIR}/ibl_brdf_lut_comp.spv")
+        "${VKENG_SHADER_OUTPUT_DIR}/ibl_brdf_lut_comp.spv"
+        "${VKENG_SHADER_OUTPUT_DIR}/skybox_vert.spv"
+        "${VKENG_SHADER_OUTPUT_DIR}/skybox_frag.spv")
 
 file(GLOB_RECURSE VKENG_ASSET_SOURCES
     CONFIGURE_DEPENDS
@@ -275,6 +279,12 @@ vkeng_add_render_test(gltf_scene model_viewer gltf/test_scene.glb "")
 # MSAA off: keeps the single-sample scene pass covered. Lines, points and
 # wireframe make coverage.rd the scene where MSAA changes the most.
 vkeng_add_render_test(coverage_no_msaa rd_viewer rd/coverage.rd 0 --msaa 1)
+# Image-based lighting: the material grid under the procedural test sky, with
+# the skybox. The sky is lopsided on purpose (warmer toward +X, a checker
+# ground, one sun), so a flipped or rotated cube face changes the image. The
+# camera looks up from the side: seen head-on its view rotation is the
+# identity, which hides a skybox rotated the wrong way (R and R^T are equal).
+vkeng_add_render_test(ibl model_viewer cube.obj "" --material-grid --env sky --view 60 -15)
 
 # White furnace: white spheres in a uniform environment, with no lights, must
 # reflect what an independent integration of the BRDF says they reflect

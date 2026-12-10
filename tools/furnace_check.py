@@ -170,7 +170,8 @@ def radiance_at(w, px, cx, cy, half=2):
 def run_viewer(viewer, out_dir, scene):
     capture = os.path.join(out_dir, "furnace.ppm")
     command = [viewer] + ([scene] if scene else []) + [
-        "--material-grid", "--env", "furnace", "--capture", capture]
+        # No skybox: the spheres are found against a black background.
+        "--material-grid", "--env", "furnace", "--no-skybox", "--capture", capture]
     result = subprocess.run(command, cwd=out_dir, capture_output=True, text=True)
     log = result.stdout + result.stderr
     if result.returncode != 0:

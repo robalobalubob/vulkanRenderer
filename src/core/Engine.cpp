@@ -158,6 +158,8 @@ namespace vkeng {
         shaders.fragment = resolveShaderPath(config_.render.fragmentShaderPath, "frag.spv");
         shaders.shadowVertex = resolveShaderPath("", "shadow_vert.spv");
         shaders.shadowFragment = resolveShaderPath("", "shadow_frag.spv");
+        shaders.skyboxVertex = resolveShaderPath("", "skybox_vert.spv");
+        shaders.skyboxFragment = resolveShaderPath("", "skybox_frag.spv");
         shaders.post.fullscreenVertex = resolveShaderPath("", "fullscreen_vert.spv");
         shaders.post.bloomDownFragment = resolveShaderPath("", "bloom_down_frag.spv");
         shaders.post.bloomUpFragment = resolveShaderPath("", "bloom_up_frag.spv");

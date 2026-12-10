@@ -19,6 +19,7 @@
 #include "vulkan-engine/core/Buffer.hpp"
 #include "vulkan-engine/rendering/CommandPool.hpp"
 #include "vulkan-engine/rendering/GlobalDescriptors.hpp"
+#include "vulkan-engine/rendering/ShaderModule.hpp"
 #include "vulkan-engine/core/Logger.hpp"
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -95,6 +96,7 @@ Renderer::~Renderer() {
     destroyRenderFinishedSemaphores();
 
     m_shadowPass.reset();
+    destroySkyboxPipeline();
     m_environment.reset();
     m_pipelineManager.reset();
     m_materialDescriptorPool.reset();
@@ -116,6 +118,8 @@ Renderer::~Renderer() {
 
 void Renderer::createPipelineResources(const ShaderPaths& shaders) {
     m_environmentShaders = shaders.environment;
+    m_skyboxVertexShader = shaders.skyboxVertex;
+    m_skyboxFragmentShader = shaders.skyboxFragment;
 
     // Set 1: per-material textures, plus the pool their sets come from
     m_textureSetLayout = DescriptorManager::get().createCombinedLayout({
@@ -704,9 +708,121 @@ void Renderer::issueDrawCalls(VkCommandBuffer commandBuffer) {
         }
     };
 
-    // Draw opaque objects first, then transparent (back-to-front, already sorted)
+    // Opaque objects first, then the sky into whatever they left uncovered, then
+    // transparent objects (back-to-front, already sorted) so they blend over both.
     issueBatch(m_opaqueDrawCalls);
+    recordSkybox(commandBuffer);
+    lastBoundPipeline = VK_NULL_HANDLE;   // the skybox may have bound its own
     issueBatch(m_transparentDrawCalls);
+}
+
+void Renderer::recordSkybox(VkCommandBuffer commandBuffer) {
+    if (!m_skyboxVisible || m_iblIntensity <= 0.0f || !m_environment || !m_environment->isBaked()) {
+        return;
+    }
+    if (m_skyboxPipeline == VK_NULL_HANDLE) {
+        createSkyboxPipeline();
+    }
+    // Same layout as the scene pipelines, so sets 0 (globals) and 2 (the
+    // environment) bound for them are still bound here.
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyboxPipeline);
+    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+}
+
+void Renderer::createSkyboxPipeline() {
+    VkDevice device = m_device.getDevice();
+    VkShaderModule vert = loadShaderModule(device, m_skyboxVertexShader);
+    VkShaderModule frag = loadShaderModule(device, m_skyboxFragmentShader);
+
+    std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+
+    // No vertex buffer: the vertex shader builds the triangle from gl_VertexIndex.
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo raster{};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+
+    // Must match the scene pass. With MSAA each sample is depth-tested on its
+    // own, so the resolve blends sky and object along their edges.
+    VkPipelineMultisampleStateCreateInfo multisample{};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = m_renderPass->samples();
+
+    // Depth 1.0 passes LESS_OR_EQUAL only where the clear value (1.0) is still
+    // there. No write: the sky is infinitely far, and transparent objects
+    // drawn next must still test against the opaque depth.
+    VkPipelineDepthStencilStateCreateInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth.depthTestEnable = VK_TRUE;
+    depth.depthWriteEnable = VK_FALSE;
+    depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+
+    VkPipelineColorBlendAttachmentState blend{};
+    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo colorBlend{};
+    colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    colorBlend.attachmentCount = 1;
+    colorBlend.pAttachments = &blend;
+
+    std::array<VkDynamicState, 2> dynamicStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
+    dynamic.pDynamicStates = dynamicStates.data();
+
+    VkGraphicsPipelineCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    info.stageCount = static_cast<uint32_t>(stages.size());
+    info.pStages = stages.data();
+    info.pVertexInputState = &vertexInput;
+    info.pInputAssemblyState = &inputAssembly;
+    info.pViewportState = &viewportState;
+    info.pRasterizationState = &raster;
+    info.pMultisampleState = &multisample;
+    info.pDepthStencilState = &depth;
+    info.pColorBlendState = &colorBlend;
+    info.pDynamicState = &dynamic;
+    info.layout = m_pipelineManager->getLayout();
+    info.renderPass = m_renderPass->get();
+    info.subpass = 0;
+
+    const VkResult result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &m_skyboxPipeline);
+    vkDestroyShaderModule(device, vert, nullptr);
+    vkDestroyShaderModule(device, frag, nullptr);
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error("Failed to create skybox pipeline");
+    }
+}
+
+void Renderer::destroySkyboxPipeline() {
+    // Callers idle the device first (MSAA change, swapchain rebuild, shutdown).
+    if (m_skyboxPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(m_device.getDevice(), m_skyboxPipeline, nullptr);
+        m_skyboxPipeline = VK_NULL_HANDLE;
+    }
 }
 
 Result<void> Renderer::captureFrame(const std::string& path) {
@@ -887,6 +1003,7 @@ void Renderer::setMsaaSamples(uint32_t samples) {
     vkDestroyFramebuffer(m_device.getDevice(), m_sceneFramebuffer, nullptr);
     m_sceneFramebuffer = VK_NULL_HANDLE;
     m_pipelineManager->invalidateAll();
+    destroySkyboxPipeline();
     createSceneRenderPass();
     createFramebuffers();
     LOG_INFO(VULKAN, "MSAA set to {}x", static_cast<uint32_t>(m_msaaSamples));
@@ -1027,6 +1144,7 @@ void Renderer::recreateSwapChain(Camera& camera) {
     // The render pass references the swapchain formats and pipelines reference
     // the render pass. The on-disk PipelineCache survives invalidation.
     m_pipelineManager->invalidateAll();
+    destroySkyboxPipeline();
     createSceneRenderPass();
 
     // Update camera aspect ratio using swapchain extent (source of truth)

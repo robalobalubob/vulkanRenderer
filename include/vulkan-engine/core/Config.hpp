@@ -62,6 +62,10 @@ namespace vkeng {
             /// "furnace" (uniform white environment, no lights, white grid: an energy test),
             /// or a path to an equirectangular .hdr image
             std::string environment;
+            bool skybox = true;                     ///< Draw the environment behind the scene (with --env)
+            bool overrideView = false;              ///< Start the orbit camera at viewYaw/viewPitch instead of the scene's default
+            float viewYaw = 90.0f;                  ///< Degrees; 90 puts the camera on +z (see OrbitCameraController)
+            float viewPitch = 0.0f;                 ///< Degrees
         } viewer;
     };
 

@@ -3,39 +3,20 @@
 #include "vulkan-engine/core/Logger.hpp"
 #include "vulkan-engine/core/MemoryManager.hpp"
 #include "vulkan-engine/core/VulkanDevice.hpp"
+#include "vulkan-engine/rendering/ShaderModule.hpp"
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <chrono>
-#include <fstream>
 #include <stdexcept>
 
 namespace vkeng {
 
 namespace {
 
-std::vector<char> readSpirv(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
-        throw std::runtime_error("Environment: cannot open shader " + path.string());
-    }
-    const auto size = static_cast<size_t>(file.tellg());
-    std::vector<char> code(size);
-    file.seekg(0);
-    file.read(code.data(), static_cast<std::streamsize>(size));
-    return code;
-}
-
 VkPipeline createComputePipeline(VkDevice device, VkPipelineLayout layout, const std::filesystem::path& path) {
-    const auto code = readSpirv(path);
-    VkShaderModuleCreateInfo moduleInfo{};
-    moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    moduleInfo.codeSize = code.size();
-    moduleInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
-    VkShaderModule module = VK_NULL_HANDLE;
-    if (vkCreateShaderModule(device, &moduleInfo, nullptr, &module) != VK_SUCCESS) {
-        throw std::runtime_error("Environment: failed to create shader module " + path.string());
-    }
+    VkShaderModule module = loadShaderModule(device, path);
 
     VkComputePipelineCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;

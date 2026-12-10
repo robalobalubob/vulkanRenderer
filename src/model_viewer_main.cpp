@@ -26,13 +26,19 @@ int main(int argc, char** argv) {
             config.viewer.materialGrid = true;
         } else if (arg == "--env" && i + 1 < argc) {
             config.viewer.environment = argv[++i];
+        } else if (arg == "--no-skybox") {
+            config.viewer.skybox = false;
+        } else if (arg == "--view" && i + 2 < argc) {
+            config.viewer.overrideView = true;
+            config.viewer.viewYaw = std::stof(argv[++i]);
+            config.viewer.viewPitch = std::stof(argv[++i]);
         } else if (arg == "--msaa" && i + 1 < argc) {
             const int samples = std::atoi(argv[++i]);
             if (samples > 0) {
                 config.render.msaaSamples = static_cast<uint32_t>(samples);
             }
         } else if (arg.rfind("--", 0) == 0) {
-            std::fprintf(stderr, "Usage: model_viewer [model.obj|scene.gltf|scene.glb] [--checker-floor] [--material-grid] [--env sky|furnace|<file.hdr>] [--msaa <n>] [--capture <out.ppm>]\n");
+            std::fprintf(stderr, "Usage: model_viewer [model.obj|scene.gltf|scene.glb] [--checker-floor] [--material-grid] [--env sky|furnace|<file.hdr>] [--no-skybox] [--view <yaw> <pitch>] [--msaa <n>] [--capture <out.ppm>]\n");
             return EXIT_FAILURE;
         } else {
             config.viewer.modelPath = arg;
