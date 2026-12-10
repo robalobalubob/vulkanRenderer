@@ -154,8 +154,8 @@ compile_flags.txt
 !CHANGELOG.md
 !LICENSE.md
 
-# Project instructions and Claude tooling, minus machine-local state
-!CLAUDE.md
+# CLAUDE.md stays local: it holds this machine's paths (vcpkg, CMake, WSL user).
+# Claude tooling, minus machine-local state:
 !.claude/**/*.md
 !.claude/settings.json
 .claude/settings.local.json
@@ -172,3 +172,6 @@ lessons/
 # Generated glTF test asset (tools/make_gltf_test_asset.py)
 !assets/gltf/
 tools/node_modules/
+
+# Python bytecode caches (tools/*.py)
+__pycache__/
