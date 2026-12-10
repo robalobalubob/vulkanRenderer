@@ -34,7 +34,12 @@ import tempfile
 RADIANCE = 0.5          # must match ModelViewerApp::setupEnvironment
 EXPOSURE = 1.0
 ROUGHNESS = [0.1 + 0.9 * c / 5 for c in range(6)]   # ModelViewerApp::addMaterialGrid
-TOLERANCE = 0.02        # relative; 8-bit quantization alone is about 0.5% here
+# Relative. The capture is 8-bit, and near L = 0.5 one level of ACES + sRGB is
+# about 2% of radiance, so this test cannot see errors much smaller than that
+# (the measured values on the bright spheres are three adjacent levels).
+# 3% leaves room for a driver that rounds one level differently; the planted
+# bugs it catches start at 4.9%.
+TOLERANCE = 0.03
 
 
 def read_ppm(path):

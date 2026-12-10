@@ -299,8 +299,10 @@ Result<void> Environment::bakeEquirect(const std::filesystem::path& path, float 
         return Result<void>(Error("Environment: cannot read " + path.string() + ": " + stbi_failure_reason()));
     }
 
-    // Upload as 32-bit float RGBA: .hdr values span far more than 16-bit
-    // floats need, but the source is only read once, by the bake.
+    // Upload as 32-bit floats, as stb_image returns them: an .hdr file's
+    // values can exceed the 16-bit float range (65504), and the source shader
+    // clamps them when it writes the 16-bit cube. Only the bake reads this
+    // image, and it is freed when this function returns.
     auto imageResult = m_memoryManager->createImage(
         static_cast<uint32_t>(width), static_cast<uint32_t>(height), VK_FORMAT_R32G32B32A32_SFLOAT,
         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);

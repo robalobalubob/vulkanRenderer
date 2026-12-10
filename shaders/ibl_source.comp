@@ -97,5 +97,11 @@ void main() {
     } else {
         radiance = textureLod(equirect, equirectUv(d), 0.0).rgb * p.a.w;
     }
+    // The cube is 16-bit float, whose largest value is 65504. Real .hdr files
+    // can go far past that (an unclipped sun reaches 1e5 to 1e9), and Vulkan
+    // leaves the conversion of larger values to the implementation: some give
+    // 65504, others infinity, which every mip, the irradiance and the
+    // prefiltered cube would then average into. Clamp so it is always 65504.
+    radiance = min(radiance, vec3(65504.0));
     imageStore(outCube, ivec3(gl_GlobalInvocationID), vec4(radiance, 1.0));
 }
