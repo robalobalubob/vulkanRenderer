@@ -19,6 +19,21 @@ layout(push_constant) uniform Params {
     vec4 b;   // x = mode
 } p;
 
+// Hard edges alias: a texel either side of an edge gets one colour or the
+// other, and the edge comes out as a staircase. So the sky's edges are
+// blurred over about one texel of the 512 cube (90 degrees / 512 is 0.0031
+// radians, as is 360 degrees / 2048 in tools/equirect_check.py's files).
+const float TEXEL_ANGLE = 0.0031;
+
+// A checker of unit squares averaged over a w-wide box around p, in closed
+// form (Inigo Quilez, "filtered checkerboard"): the integral of a square wave
+// is a triangle wave, so the box average is a difference of two triangle
+// waves. 0 on squares where floor(x) + floor(y) is even, 1 on odd ones.
+float filteredChecker(vec2 p, vec2 w) {
+    vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
+    return 0.5 - 0.5 * i.x * i.y;
+}
+
 // The test sky is asymmetric on every axis on purpose: a face written to the
 // wrong layer, a mirrored axis or a flipped lookup anywhere in the pipeline
 // moves a tint, the sun or the horizon, and the images show it.
@@ -34,19 +49,25 @@ vec3 proceduralSky(vec3 d, vec3 sun) {
         // Haze just above the horizon.
         col += vec3(0.35, 0.33, 0.30) * exp(-up * 18.0);
         // Sun: a broad glow, a tighter halo and a small disk (about 1.4 degrees
-        // across, roughly three times the real sun, so it covers a few texels). The scene's directional light carries the sun's direct
-        // light; the disk is here so mirror-like surfaces reflect a sun where
-        // the light comes from.
+        // across, roughly three times the real sun, so it covers a few texels).
+        // The scene's directional light carries the sun's direct light; the
+        // disk is here so mirror-like surfaces reflect a sun where the light
+        // comes from. tools/equirect_check.py has a copy of this function.
         float cs = max(dot(d, sun), 0.0);
         col += vec3(1.0, 0.85, 0.6) * (0.6 * pow(cs, 16.0) + 2.0 * pow(cs, 400.0));
-        if (cs > 0.99993) col += vec3(20.0, 18.0, 15.0);
+        // The disk's edge is at cos = 0.99993 (0.68 degrees from the centre),
+        // where one texel changes the cosine by about 0.00004.
+        col += vec3(20.0, 18.0, 15.0) * smoothstep(0.99991, 0.99995, cs);
         return col;
     }
     // Ground: a checker on a plane one unit below the viewer, fading into
-    // haze toward the horizon (where the squares would shrink below a texel).
+    // haze toward the horizon (where the squares shrink below a texel).
     float down = -d.y;
     vec2 q = d.xz / down * 2.0;
-    float check = mod(floor(q.x) + floor(q.y), 2.0);
+    // One texel's width in q: q's distance from the centre is 2 cot(angle
+    // below the horizon), which changes by 2 / down^2 per radian.
+    float w = TEXEL_ANGLE * 2.0 / (down * down);
+    float check = filteredChecker(q, vec2(w));
     vec3 ground = mix(vec3(0.07, 0.06, 0.05), vec3(0.20, 0.17, 0.13), check);
     // Darker toward -Z, so the ground's two horizontal axes differ too.
     ground *= 1.0 + 0.4 * d.z;
@@ -55,8 +76,8 @@ vec3 proceduralSky(vec3 d, vec3 sun) {
 }
 
 // Equirectangular convention: u = 0.5 looks along -Z (the camera's default
-// forward), u grows toward +X; v = 0 is straight up. tools/make_test_hdr.py
-// writes files with this convention.
+// forward), u grows toward +X; v = 0 is straight up (the file's first row).
+// tools/equirect_check.py writes test files with this convention.
 vec2 equirectUv(vec3 d) {
     float u = 0.5 + atan(d.x, -d.z) / (2.0 * PI);
     float v = acos(clamp(d.y, -1.0, 1.0)) / PI;

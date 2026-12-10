@@ -298,6 +298,17 @@ if(Python3_Interpreter_FOUND)
             --scene "${CMAKE_CURRENT_SOURCE_DIR}/assets/cube.obj"
             --out-dir "${CMAKE_CURRENT_BINARY_DIR}/test_output/$<CONFIG>")
     set_tests_properties(ibl_furnace PROPERTIES RESOURCE_LOCK gpu_window TIMEOUT 120)
+
+    # Equirect .hdr loading: the procedural sky written to a file
+    # (tools/equirect_check.py) must render like the sky computed directly.
+    # Catches orientation mistakes in the file convention that a golden made
+    # from a downloaded .hdr would just record.
+    add_test(NAME ibl_equirect
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/equirect_check.py"
+            --viewer "$<TARGET_FILE:model_viewer>"
+            --scene "${CMAKE_CURRENT_SOURCE_DIR}/assets/cube.obj"
+            --out-dir "${CMAKE_CURRENT_BINARY_DIR}/test_output/$<CONFIG>")
+    set_tests_properties(ibl_equirect PROPERTIES RESOURCE_LOCK gpu_window TIMEOUT 120)
 else()
-    message(STATUS "Python 3 not found: the ibl_furnace test is skipped")
+    message(STATUS "Python 3 not found: the ibl_furnace and ibl_equirect tests are skipped")
 endif()

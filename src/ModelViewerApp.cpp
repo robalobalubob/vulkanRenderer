@@ -440,6 +440,8 @@ void ModelViewerApp::setupEnvironment(const glm::vec3& towardSun) {
         Environment::SkySettings sky;
         sky.sunDirection = towardSun;
         renderer_->setEnvironmentSky(sky);
+        // tools/equirect_check.py reads this line to bake the same sky into a file.
+        LOG_INFO(GENERAL, "Sky sun direction: {} {} {}", towardSun.x, towardSun.y, towardSun.z);
     } else if (environment == "furnace") {
         // Radiance 0.5 tone-maps to mid-grey, away from both ends of the 8-bit
         // range, so a capture can be inverse-tone-mapped and measured
