@@ -41,6 +41,7 @@ This project is a renderer, and its work goes into image quality and the renderi
 
 ### **Lighting**
 - **Cook-Torrance PBR** by default: GGX distribution, Smith geometry term (Schlick-GGX, k = (r+1)^2/8), Schlick Fresnel, with F0 = 4% for dielectrics and the base colour for metals. Light intensity means what a white matte surface facing the light reflects, so pi is folded into the light rather than the BRDF. Metallic x roughness check: `model_viewer --material-grid`, `docs/screenshots/pbr_material_grid.png`
+- **Image-based lighting** (split sum, Karis 2013): compute shaders bake an environment cube (a procedural test sky, a uniform colour, or an equirectangular `.hdr`), an irradiance cube, a GGX-prefiltered cube with one mip per roughness step and a BRDF table, in about 8 ms. Cook-Torrance materials then take their ambient light from the environment, and a skybox draws it behind the scene. `model_viewer --material-grid --env sky` (or `furnace`, or a path to an `.hdr`); `docs/screenshots/ibl_before_after.png`
 - **Blinn-Phong** for RD scenes, whose format specifies Phong-style shaders (matte, plastic, metal)
 - Lights are `Light` components attached to scene nodes
 - **Directional, point, and spot lights** -- up to 8 per frame
@@ -282,6 +283,7 @@ vulkanRenderer/
 - **RenderPass**: color + depth render pass with subpass dependencies; the scene pass ends with its color image ready to be sampled
 - **PostProcess**: owns the HDR target, the bloom chain (half resolution down to a few pixels, up to 6 levels) and the composite pass, with its own fullscreen-triangle pipelines; resized with the swapchain
 - **ShadowPass**: depth-only render pass producing a shadow map sampled in the main pass
+- **Environment**: bakes the image-based lighting maps with compute shaders on one command buffer, and holds 1x1 black fallbacks so descriptor set 2 is always valid. The skybox is a fullscreen triangle at depth 1.0, drawn by `Renderer` between the opaque and transparent draws
 - **PipelineManager**: creates and caches `Pipeline` variants keyed by `PipelineConfig`; owns the shared `VkPipelineLayout` and `PipelineCache`
 - **Pipeline**: wraps a `VkPipeline` -- configures all fixed-function state from a `PipelineConfig`
 - **Camera**: perspective projection, view matrix via `glm::lookAt`, frustum extraction for culling
@@ -400,12 +402,18 @@ validation layers only run in Debug builds, so use Debug for the full check. Eac
 Three unit tests run without a window: `unit_json` (the JSON parser), `unit_gltf` (files the glTF parser
 must reject, base64, the `.glb` container) and `unit_gltf_oracle` (our glTF parser against cgltf).
 
+Two image-based lighting tests check against an independent computation instead of a saved image, and need
+Python 3 (CMake skips them without it). `ibl_furnace` (`tools/furnace_check.py`) lights white spheres with a
+uniform environment and compares each one's brightness with a numerical integration of the BRDF.
+`ibl_equirect` (`tools/equirect_check.py`) writes the procedural sky to an `.hdr` file, loads it, and checks
+that it renders like the sky computed directly.
+
 The saved images came from one machine, so a different GPU or driver may need its own. After an intended
 visual change, set `VKENG_UPDATE_GOLDENS=1` while running `ctest` to replace them, then review the new images.
 
 ## Known Gaps
 
-- **No image-based lighting**: ambient is a flat term, so metals are dark away from their highlights.
+- **Image-based lighting** is opt-in (`model_viewer --env`); without an environment, ambient is a flat term and metals are dark away from their highlights. It counts single scattering only, so rough metals come out darker than they should (a white furnace test shows it), and it reads equirectangular `.hdr` files only.
 - **glTF**: see "Not supported yet" under glTF 2.0 Loading. Mirroring is handled when a file is loaded, by reversing triangles; the renderer itself always treats counter-clockwise as front, so a node scaled negatively at runtime draws inside-out.
 - **Post-processing**: bloom and tone mapping only; no auto-exposure, and no screen-space effects (SSAO, SSR) yet. Bloom has no mask, so a light background glows over the edges of dark objects in front of it, and the debug views (normals, unlit) also pass through bloom and ACES.
 - **Antialiasing**: no MSAA (geometry edges alias; textures are filtered).
